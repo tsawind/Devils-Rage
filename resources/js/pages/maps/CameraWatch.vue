@@ -56,8 +56,18 @@ function stop(): void {
 const onKey = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') closeAppCameraWindow();
 };
-onMounted(() => window.addEventListener('keydown', onKey));
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+// 30 Nov (Tsa: "it doesn't collapse, got stuck open"): it closes when you click anywhere else.
+const onBlur = (): void => {
+    if (!busy.value) setTimeout(() => !document.hasFocus() && closeAppCameraWindow(), 200);
+};
+onMounted(() => {
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', onBlur);
+});
+onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('blur', onBlur);
+});
 </script>
 
 <template>

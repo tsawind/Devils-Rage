@@ -431,7 +431,11 @@ it('passes your own camera\'s direct link along your channel, and nobody else\'s
     postJson(route('map-cameras.direct', $camera), ['key' => 'abc', 'step' => 'bye'])->assertOk();
     postJson(route('map-cameras.direct', $camera), ['key' => 'abc', 'step' => 'offer'])->assertUnprocessable();
     Event::assertDispatched(CameraDirectEvent::class, fn (CameraDirectEvent $sent): bool => $sent->step === 'offer' && $sent->broadcastOn()[0]->name === "private-User.{$owner->id}");
+    // 30 Nov: the SDP itself waits on the mapper; the event only says it's there.
+    getJson(route('map-cameras.direct-sdp', ['mapCamera' => $camera, 'key' => 'abc', 'step' => 'offer']))->assertOk()->assertJsonPath('sdp', "v=0\r\n");
+    getJson(route('map-cameras.direct-sdp', ['mapCamera' => $camera, 'key' => 'abc', 'step' => 'answer']))->assertOk()->assertJsonPath('sdp', null);
 
     actingAs(cameraPilot($map));
     postJson(route('map-cameras.direct', $camera), ['key' => 'abc', 'step' => 'offer', 'sdp' => 'x'])->assertForbidden();
+    getJson(route('map-cameras.direct-sdp', ['mapCamera' => $camera, 'key' => 'abc', 'step' => 'offer']))->assertForbidden();
 });

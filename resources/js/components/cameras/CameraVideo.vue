@@ -43,10 +43,20 @@ let answered: ((sdp: string) => void) | null = null;
 const userId = user.value?.id;
 if (userId) {
     useEcho<{ camera_id: number; key: string; step: string; sdp: string }>(getUserChannelName(userId), CameraDirectEvent, (event) => {
-        if (event.step === 'answer' && event.key === directKey && answered) answered(event.sdp);
+        if (event.step === 'answer' && event.key === directKey && answered) {
+            const resolve = answered;
+            if (event.sdp) resolve(event.sdp);
+            else void fetchAnswer(directKey).then((sdp) => sdp && resolve(sdp));
+        }
     });
 }
 const isMine = () => cameras.value.find((camera) => camera.id === cameraId)?.mine === true;
+
+/** 30 Nov: the share window's answer, waiting on the mapper. */
+async function fetchAnswer(key: string): Promise<string | null> {
+    const answer = await jsonFetch<{ sdp: string | null }>(MapCameraController.directSdp(cameraId, { query: { key, step: 'answer' } }).url);
+    return answer?.sdp ?? null;
+}
 
 async function connectDirect(): Promise<boolean> {
     if (!userId || !isMine() || typeof RTCPeerConnection === 'undefined') return false;
@@ -69,9 +79,19 @@ async function connectDirect(): Promise<boolean> {
     try {
         await pc.setLocalDescription(await pc.createOffer());
         await gathered(pc);
+        const key = directKey;
         const answer = new Promise<string | null>((resolve) => {
             answered = resolve;
-            setTimeout(() => resolve(null), 6000);
+            // 30 Nov: ask the mapper too, in case the "it's there" message never comes.
+            const started = Date.now();
+            const poll = async (): Promise<void> => {
+                if (answered !== resolve || closed) return;
+                const sdp = Date.now() - started > 1500 ? await fetchAnswer(key) : null;
+                if (sdp) resolve(sdp);
+                else if (Date.now() - started > 9000) resolve(null);
+                else setTimeout(() => void poll(), 700);
+            };
+            setTimeout(() => void poll(), 700);
         });
         const sent = await jsonFetch<{ sent: boolean }>(MapCameraController.direct(cameraId).url, 'POST', { key: directKey, step: 'offer', sdp: pc.localDescription?.sdp ?? '' });
         if (!sent) throw new Error(`the mapper didn't pass the offer on (${(pc.localDescription?.sdp ?? '').length} bytes)`);

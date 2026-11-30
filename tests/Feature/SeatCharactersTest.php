@@ -20,7 +20,7 @@ beforeEach(function (): void {
     config(['services.seat_bot.key' => SEAT_TEST_KEY, 'services.seat_bot.url' => 'https://seat.example.test']);
 });
 
-function mapperToken(Character $character, ?string $refresh = 'refresh'): void
+function mapperToken(Character $character, ?string $refresh = 'refresh', bool $allScopes = true): void
 {
     EsiToken::query()->insert([
         'character_id' => $character->id,
@@ -31,6 +31,10 @@ function mapperToken(Character $character, ?string $refresh = 'refresh'): void
         'created_at' => now(),
         'updated_at' => now(),
     ]);
+    // 30 Nov: a working login has every permission the mapper asks for now.
+    if ($allScopes) {
+        EsiToken::query()->where('character_id', $character->id)->sole()->scopes()->sync(\App\Models\EsiScope::query()->where('is_default', true)->pluck('id'));
+    }
 }
 
 it('tells SeAT which characters have a working mapper login', function () {
@@ -46,6 +50,17 @@ it('tells SeAT which characters have a working mapper login', function () {
             'known' => [(string) $in->id => true, (string) $lost->id => true, '999' => false],
             'chat_log_off' => [],
         ]);
+});
+
+it('asks for a new mapper login when it lacks a permission the mapper asks for now', function () {
+    $old = Character::factory()->create();
+    mapperToken($old, 'refresh', false);
+    \App\Models\EsiScope::query()->updateOrCreate(['name' => 'esi-universe.read_structures.v1'], ['is_default' => true]);
+
+    getJson(route('seat-api.characters', ['ids' => (string) $old->id]), ['X-DR-Key' => SEAT_TEST_KEY])
+        ->assertSuccessful()
+        ->assertJsonPath('characters.'.$old->id, false)
+        ->assertJsonPath('known.'.$old->id, true);
 });
 
 it('tells SeAT which characters have EVE\'s Log Chat to File off (Patch 54)', function () {

@@ -234,9 +234,32 @@ final class MapCameraController extends Controller
             'step' => ['required', Rule::in(['offer', 'answer', 'bye'])],
             'sdp' => ['required_unless:step,bye', 'nullable', 'string', 'max:20000'],
         ]);
-        CameraDirectEvent::dispatch($user->id, $mapCamera->id, (string) $data['key'], (string) $data['step'], (string) ($data['sdp'] ?? ''));
+        // 30 Nov: the SDP waits here and the event only says it's there (Reverb drops messages over
+        // 10 KB, and a lost answer always fell back to the relay); both windows fetch it.
+        Cache::put(self::directKey($mapCamera, (string) $data['key'], (string) $data['step']), (string) ($data['sdp'] ?? ''), 120);
+        CameraDirectEvent::dispatch($user->id, $mapCamera->id, (string) $data['key'], (string) $data['step'], '');
 
         return response()->json(['sent' => true]);
+    }
+
+    /** 30 Nov: one side's SDP for the direct link (owner only), null until it's there. */
+    public function directSdp(Request $request, MapCamera $mapCamera): JsonResponse
+    {
+        abort_unless(CameraPass::enabled(), 404);
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($mapCamera->user_id === $user->id, 403);
+        $data = $request->validate([
+            'key' => ['required', 'string', 'alpha_num', 'max:40'],
+            'step' => ['required', Rule::in(['offer', 'answer'])],
+        ]);
+
+        return response()->json(['sdp' => Cache::get(self::directKey($mapCamera, (string) $data['key'], (string) $data['step']))]);
+    }
+
+    private static function directKey(MapCamera $camera, string $key, string $step): string
+    {
+        return sprintf('cam-direct:%d:%s:%s', $camera->id, $key, $step);
     }
 
     /**

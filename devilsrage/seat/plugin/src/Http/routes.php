@@ -59,6 +59,7 @@ Route::group([
     Route::post('accounts', [AccountsController::class, 'storeAccount'])->name('devilsrage.accounts.store');
     Route::get('accounts/mine.json', [\DevilsRage\Seat\Http\Controllers\LauncherAccountsController::class, 'mine'])->name('devilsrage.accounts.mine');
     Route::post('accounts/launcher-import', [\DevilsRage\Seat\Http\Controllers\LauncherAccountsController::class, 'import'])->name('devilsrage.accounts.launcher');
+    Route::post('accounts/launcher-groups', [\DevilsRage\Seat\Http\Controllers\LauncherAccountsController::class, 'launcherGroups'])->name('devilsrage.accounts.launcher-groups');
     Route::post('accounts/launcher-status', [\DevilsRage\Seat\Http\Controllers\LauncherAccountsController::class, 'launcherStatus'])->name('devilsrage.accounts.launcher-status');
     Route::post('accounts/launcher-ids', [\DevilsRage\Seat\Http\Controllers\LauncherAccountsController::class, 'launcherIds'])->name('devilsrage.accounts.launcher-ids');
     Route::post('accounts/share', [AccountsController::class, 'share'])->name('devilsrage.accounts.share');

@@ -534,10 +534,6 @@
             @endif
             <span class="muted" style="font-size: 12px">EVE's login opens in a small window. Pick the character it names, Authorize; this screen updates by itself.</span>
             <span style="flex: 1"></span>
-            <form method="post" action="{{ route('devilsrage.accounts.delete', $account) }}" class="ask" data-ask="Remove account {{ $account->nickname }}? Its characters stay in SeAT and the mapper.">
-              @csrf
-              <button class="x" type="submit" title="Remove this account (its characters stay in SeAT)">Remove account</button>
-            </form>
           </div>
           <div class="steps" id="steps-{{ $account->id }}"></div>
 

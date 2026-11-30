@@ -889,7 +889,13 @@ useOnClient(() => {
     const me = shareUser.value?.id;
     if (!me) return;
     useEcho<{ camera_id: number; key: string; step: 'offer' | 'answer' | 'bye'; sdp: string }>(getUserChannelName(me), CameraDirectEvent, (event) => {
-        if (event.step === 'offer') void answerDirect(event.camera_id, event.key, event.sdp);
+        if (event.step === 'offer') {
+            // 30 Nov: the offer waits on the mapper (the event only says it's there).
+            void (async () => {
+                const sdp = event.sdp || (await jsonFetch<{ sdp: string | null }>(MapCameraController.directSdp(event.camera_id, { query: { key: event.key, step: 'offer' } }).url))?.sdp;
+                if (sdp) void answerDirect(event.camera_id, event.key, sdp);
+            })();
+        }
         if (event.step === 'bye') {
             directs.get(event.key)?.pc.close();
             directs.delete(event.key);
