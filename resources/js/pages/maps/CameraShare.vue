@@ -758,6 +758,13 @@ async function report(key: string, hit: THit): Promise<void> {
         quietSkipped.value = { ...quietSkipped.value, [key]: (quietSkipped.value[key] ?? 0) + 1 };
         return;
     }
+    // 30 Nov (Tsa: closing the Locations window, or a scan result going away, set off "Activation
+    // · while playing"): a picture-only hit on the client you're clicking or typing in right now
+    // is your own window changing, not a jump. Heard by sound too, it still counts.
+    if (hit.playing && hit.heardBy === 'picture' && appActive.value.character === box.client && appActive.value.idleMs < 4000) {
+        quietSkipped.value = { ...quietSkipped.value, [key]: (quietSkipped.value[key] ?? 0) + 1 };
+        return;
+    }
     runs.set(key, { ...run, hits: run.hits + 1, kinds: { ...run.kinds, [hit.kind]: (run.kinds[hit.kind] ?? 0) + 1 }, lastHit: `${hit.kind} · ${hit.heardBy}${hit.playing ? ' · while playing' : ''} · ${hit.at.toLocaleTimeString()}` });
     const client = box.client ?? '';
     const open = incidents.get(client);
