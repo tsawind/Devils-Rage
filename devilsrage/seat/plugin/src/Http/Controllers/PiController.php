@@ -234,6 +234,10 @@ class PiController extends Controller
         $ids = $accounts->flatMap(fn (Account $a) => $a->characters->pluck('character_id'))->map(fn ($id): int => (int) $id)->all();
         $names = \Seat\Eveapi\Models\Character\CharacterInfo::query()->whereIn('character_id', $ids)->pluck('name', 'character_id');
         $where = app(\DevilsRage\Seat\Services\Whereabouts::class)->of($ids);
+        // 30 Nov: who's logged in now (SeAT's ESI online status).
+        $online = \Illuminate\Support\Facades\Schema::hasTable('character_onlines')
+            ? DB::table('character_onlines')->whereIn('character_id', $ids)->where('online', true)->pluck('character_id')->map(fn ($id): int => (int) $id)->all()
+            : [];
         $out = [];
         foreach ($accounts as $account) {
             $chars = [];
@@ -242,7 +246,7 @@ class PiController extends Controller
                     continue;
                 }
                 $id = (int) $link->character_id;
-                $chars[] = ['id' => $id, 'name' => (string) ($names[$id] ?? $link->displayName()), 'docked' => $where[$id]['docked'] ?? null, 'system' => $where[$id]['system'] ?? null];
+                $chars[] = ['id' => $id, 'name' => (string) ($names[$id] ?? $link->displayName()), 'docked' => $where[$id]['docked'] ?? null, 'system' => $where[$id]['system'] ?? null, 'online' => in_array($id, $online, true)];
             }
             $out[] = ['nickname' => (string) $account->nickname, 'launcher_user_id' => $account->launcher_user_id === null ? null : (int) $account->launcher_user_id, 'characters' => $chars];
         }

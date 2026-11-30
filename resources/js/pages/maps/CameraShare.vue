@@ -929,6 +929,8 @@ async function controlClient(client: string, on: boolean | null, pin: string | n
         await nextTick();
     }
     if (pin !== null) setClientPin(client, pin);
+    // 30 Nov (Tsa: camera off, but "Watching" stayed on the pilot tab): off also stops watching.
+    if (on === false) setClientPin(client, '');
     if (on !== null) await setClientOn(client, on);
     if (watchKind && on) {
         const keys = new Set(workingBoxes(client).map((box) => box.key));

@@ -231,6 +231,7 @@
   <div class="top">
     <h1>Planetary Interaction</h1>
     <nav class="tabs" aria-label="PI views">
+      <button type="button" data-tab="login" class="app-only" hidden title="Log a character in through the EVE launcher (desktop app only)">▶ Log in</button>
       <button type="button" data-tab="run">PI run</button>
       <button type="button" data-tab="colonies">My colonies</button>
       <button type="button" data-tab="templates">Templates</button>
@@ -239,7 +240,6 @@
       <button type="button" data-tab="scan" title="Two scan screenshots in, one map of where both resources are hot">Scan combiner</button>
       @if($leader)<button type="button" data-tab="corp">Corp overview</button>@endif
       <button type="button" data-tab="alerts">Alerts</button>
-      <button type="button" data-tab="login" class="app-only" hidden title="Log a character in through the EVE launcher (desktop app only)">Log in</button>
     </nav>
     <span class="grow"></span>
     <nav class="tabs" aria-label="Prices from">
@@ -736,6 +736,17 @@
   </section>
 
   {{-- ============================== Log in (desktop app) ============================== --}}
+  <style>
+    #pane-login .login-char { background: #16161a; color: #e6e6ea; border: 1px solid #2c2c33; border-radius: 7px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    #pane-login .login-char:hover { border-color: #d6242c; }
+    #pane-login .login-char:disabled { opacity: .45; cursor: default; }
+    #pane-login .login-char .dot { width: 8px; height: 8px; border-radius: 50%; background: #3a3a44; }
+    #pane-login .login-char.on .dot { background: #4ad36a; }
+    #pane-login .login-char.on { border-color: #2f5f2f; }
+    #pane-login .login-char.space .where { color: #e8c25a; }
+    #pane-login .login-char.armed { border-color: #e8c25a; background: #2a2210; }
+    #pane-login .where { color: #8a8a92; font-size: 12px; }
+  </style>
   <section class="pane" id="pane-login" aria-label="Log in">
     <div class="card">
       <p class="muted small" style="margin-top:0">Logs a character straight in through the EVE launcher (it must be open and signed in): Peepshow opens the account in the launcher and holds on the character's portrait (Quick launch). Each account starts with its own client profile. Docked / in space is SeAT's last ESI location: a character in space asks first.</p>
@@ -743,11 +754,8 @@
       @foreach($loginAccounts as $acct)
         <div class="login-acct" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 0;border-bottom:1px solid #222228">
           <b style="min-width:7em">{{ $acct['nickname'] }}</b>
-          @if($acct['launcher_user_id'] === null)
-            <span class="muted small">the app hasn't seen this account log in yet</span>
-          @endif
           @foreach($acct['characters'] as $c)
-            <button type="button" class="small login-char" @disabled($acct['launcher_user_id'] === null) data-account="{{ $acct['launcher_user_id'] }}" data-name="{{ $c['name'] }}" data-space="{{ $c['docked'] === false ? $c['system'] : '' }}" title="{{ $c['docked'] === null ? 'Location unknown' : ($c['docked'] ? 'Docked' : 'In space') }}{{ $c['system'] ? ' · '.$c['system'] : '' }}">▶ {{ $c['name'] }} <span class="muted">{{ $c['docked'] === null ? '' : ($c['docked'] ? '⚓' : '🚀') }}</span></button>
+            <button type="button" class="login-char {{ $c['online'] ? 'on' : '' }} {{ $c['docked'] === false ? 'space' : '' }}" data-account="{{ $acct['launcher_user_id'] }}" data-name="{{ $c['name'] }}" data-space="{{ $c['docked'] === false ? ($c['system'] ?: 'space') : '' }}" title="{{ $c['online'] ? 'Logged in now · ' : '' }}{{ $c['docked'] === null ? 'Location unknown' : ($c['docked'] ? 'Docked' : 'In space') }}{{ $c['system'] ? ' · '.$c['system'] : '' }}"><span class="dot"></span>{{ $c['name'] }} <span class="where">{{ $c['docked'] === null ? '' : ($c['docked'] ? '⚓' : '🚀 '.$c['system']) }}</span></button>
           @endforeach
         </div>
       @endforeach
@@ -777,8 +785,15 @@
     const said = document.getElementById('login-said');
     window.addEventListener('devils-rage-app:played', (e) => { if (said) said.textContent = (e.detail && e.detail.said) || ''; });
     document.querySelectorAll('.login-char').forEach((b) => b.addEventListener('click', () => {
+      // 30 Nov: a character in space asks on the button itself: click again within 6 s.
       const space = b.dataset.space;
-      if (space && !confirm(b.dataset.name + ' is IN SPACE in ' + space + ' (SeAT\'s last ESI location). Log it in anyway?')) return;
+      if (space && !b.classList.contains('armed')) {
+        b.classList.add('armed');
+        if (said) said.textContent = '⚠ ' + b.dataset.name + ' is IN SPACE (' + space + ', SeAT\'s last ESI location). Click it again to log it in anyway.';
+        setTimeout(() => b.classList.remove('armed'), 6000);
+        return;
+      }
+      b.classList.remove('armed');
       if (said) said.textContent = 'Logging in ' + b.dataset.name + '…';
       try { window.open('https://dr-app.invalid/play-character?account=' + encodeURIComponent(b.dataset.account) + '&character=' + encodeURIComponent(b.dataset.name), '_blank'); } catch (err) {}
     }));
