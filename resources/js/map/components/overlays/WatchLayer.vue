@@ -61,8 +61,12 @@ const shrunk = useLocalStorage<Record<string, boolean>>('watcher-shrunk', {});
 function offsetOf(id: number): { dx: number; dy: number } {
     return offsets.value[String(id)] ?? { dx: 0, dy: 0 };
 }
+/** 30 Nov (Tsa): a watcher starts as the small chip; open it with a double-click (remembered). */
+function isShrunk(id: number): boolean {
+    return shrunk.value[String(id)] !== false;
+}
 function toggleShrunk(id: number): void {
-    shrunk.value = { ...shrunk.value, [String(id)]: !shrunk.value[String(id)] };
+    shrunk.value = { ...shrunk.value, [String(id)]: !isShrunk(id) };
 }
 
 /**
@@ -321,7 +325,7 @@ const mass = (kg: number) => formatMass(kg);
         <template v-for="item in items" :key="item.connection.id">
             <!-- Patch 40c: shrunk (double-click): a tiny chip -->
             <div
-                v-if="shrunk[String(item.connection.id)]"
+                v-if="isShrunk(item.connection.id)"
                 class="pointer-events-auto absolute z-20 flex cursor-move items-center gap-1 rounded-full border bg-neutral-950/95 px-2 py-px text-[11px] text-sky-200 shadow select-none"
                 :class="pendingJump(item) ? 'animate-pulse border-fuchsia-500' : 'border-sky-600/70'"
                 :style="spotOf(item, 24)"
@@ -448,12 +452,12 @@ const mass = (kg: number) => formatMass(kg);
                                 v-if="camera.kind !== 'watch'"
                                 type="button"
                                 class="rounded border border-purple-700 px-1 text-purple-200 hover:bg-purple-900"
-                                :title="`Watch ${camera.name} (${camera.owner ?? '?'})`"
+                                :title="`Watch ${camera.name} · ${(camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?'))}`"
                                 @click="(event: MouseEvent) => openCameraPreview(camera.id, event.clientX, event.clientY)"
                             >
                                 📹 {{ camera.name }}
                             </button>
-                            <span v-else class="rounded border border-sky-800 px-1 text-sky-300" :title="`${camera.owner ?? '?'} watches this hole`">👁 {{ camera.name }}</span>
+                            <span v-else class="rounded border border-sky-800 px-1 text-sky-300" :title="`${(camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?'))} watches this hole`">👁 {{ camera.name }}</span>
                         </template>
                     </div>
                     <div v-if="pendingJump(item)" class="mt-0.5 font-semibold text-fuchsia-200">⚡ Jump seen {{ eveTime(pendingJump(item)!.happened_at) }}: click a ship class above to log it</div>

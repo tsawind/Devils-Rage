@@ -66,7 +66,7 @@ const KIND_LABEL: Record<string, string> = { hole: 'Hole', structure: 'Structure
                 >
                     <span class="size-2 shrink-0 rounded-full" :class="camera.status === 'live' ? 'bg-red-500' : 'bg-neutral-500'" />
                     <span class="truncate font-medium">{{ camera.name }}</span>
-                    <span class="ml-auto shrink-0 text-muted-foreground">{{ KIND_LABEL[camera.kind] ?? camera.kind }} · {{ camera.owner }}</span>
+                    <span class="ml-auto shrink-0 text-muted-foreground">{{ KIND_LABEL[camera.kind] ?? camera.kind }} · {{ (camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?')) }}</span>
                 </button>
             </div>
             <p v-else class="mb-3 text-xs text-muted-foreground">No cameras on right now.</p>

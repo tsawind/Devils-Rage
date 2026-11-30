@@ -47,7 +47,7 @@ function open(event: MouseEvent): void {
             @pointerdown.stop
             @click.stop="open"
         >
-            <title>{{ cameras.map((camera) => `📹 ${camera.name} (${camera.owner ?? '?'})`).join('\n') }} — click to watch</title>
+            <title>{{ cameras.map((camera) => `📹 ${camera.name} · ${(camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?'))}`).join('\n') }} — click to watch</title>
             <circle :r="8 * scale" fill="var(--color-purple-900)" stroke="var(--color-purple-400)" stroke-width="1.2" />
             <text text-anchor="middle" dominant-baseline="central" :font-size="9 * scale">📹</text>
         </g>

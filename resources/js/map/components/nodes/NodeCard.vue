@@ -261,7 +261,7 @@ function handleSubmit() {
             v-if="systemCams.length"
             type="button"
             class="absolute -bottom-2.5 left-2 z-10 rounded bg-purple-900/90 px-1 text-[10px] leading-4 font-bold whitespace-nowrap text-purple-100 ring-1 ring-purple-500/60 hover:bg-purple-800"
-            :title="systemCams.map((camera) => `📹 ${camera.name} (${camera.owner ?? '?'})`).join('\n')"
+            :title="systemCams.map((camera) => `📹 ${camera.name} · ${(camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?'))}`).join('\n')"
             @pointerdown.stop
             @click.stop="(event: MouseEvent) => openCameraPreview(systemCams[0].id, event.clientX, event.clientY)"
         >

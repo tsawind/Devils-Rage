@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MapCameraClientController from '@/actions/App/Http/Controllers/MapCameraClientController';
+import { appCameraControl } from '@/composables/useCameraClients';
 import SeoHead from '@/layouts/SeoHead.vue';
 import { closeAppCameraWindow } from '@/lib/cameras/appAudio';
 import { jsonFetchWhy } from '@/lib/jsonFetch';
@@ -27,6 +28,7 @@ const busy = ref(false);
 async function pick(watch: 'hole' | 'structure' | 'system' | 'fleet', pin: string, label: string): Promise<void> {
     busy.value = true;
     said.value = `Starting ${props.client}'s camera…`;
+    appCameraControl(props.client, { on: true, pin, watch });
     // Share a camera may still be starting in the background: try for up to 20 s.
     for (let attempt = 0; attempt < 10; attempt++) {
         const answer = await jsonFetchWhy<{ sent: boolean }>(MapCameraClientController.control(props.map.slug).url, 'POST', {
@@ -48,6 +50,7 @@ async function pick(watch: 'hole' | 'structure' | 'system' | 'fleet', pin: strin
 }
 
 function stop(): void {
+    appCameraControl(props.client, { on: false, pin: '' });
     void jsonFetchWhy(MapCameraClientController.control(props.map.slug).url, 'POST', { client: props.client, on: false, pin: '', watch: 'system', label: 'nothing' });
     said.value = `${props.client} stopped watching.`;
     setTimeout(closeAppCameraWindow, 700);

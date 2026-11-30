@@ -108,7 +108,7 @@ function wholePicture(): void {
         <div class="flex h-7 cursor-move items-center gap-2 border-b border-purple-900 px-2 text-xs select-none" @pointerdown="(event) => startDrag(event, 'move')" @pointermove="moveDrag" @pointerup="endDrag">
             <span class="size-2 shrink-0 rounded-full" :class="camera.status === 'live' ? 'animate-pulse bg-red-500' : 'bg-neutral-500'" />
             <span class="truncate font-semibold text-purple-200">{{ camera.name }}</span>
-            <span class="truncate text-neutral-500">{{ camera.owner }}</span>
+            <span class="truncate text-neutral-500">{{ (camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?')) }}</span>
             <span class="ml-auto flex shrink-0 gap-1">
                 <button
                     type="button"

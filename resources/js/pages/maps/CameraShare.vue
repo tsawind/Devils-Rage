@@ -938,12 +938,14 @@ async function controlClient(client: string, on: boolean | null, pin: string | n
 }
 // Patch 74 (app): the client bar's 📹 Camera on / off for one EVE client, same as the map's control.
 function cameraFromApp(event: Event): void {
-    const detail = (event as CustomEvent<{ client?: unknown; on?: unknown }>).detail;
-    if (!detail || typeof detail.client !== 'string' || typeof detail.on !== 'boolean') return;
-    const client = detail.client;
-    if (!sources.value.some((item) => item.client === client)) return;
-    void setClientOn(client, detail.on);
-    reportClients();
+    const detail = (event as CustomEvent<{ client?: unknown; on?: unknown; pin?: unknown; watch?: unknown }>).detail;
+    if (!detail || typeof detail.client !== 'string') return;
+    const on = typeof detail.on === 'boolean' ? detail.on : null;
+    const pin = typeof detail.pin === 'string' ? detail.pin : null;
+    if (on === null && pin === null) return;
+    // 30 Nov: the client bar's 📹 / 👁 and the map's asks, through the app: a client not shared
+    // yet is added from the app's own picture when it's turned on.
+    void controlClient(detail.client, on, pin, typeof detail.watch === 'string' ? detail.watch : on ? 'app' : null);
 }
 useOnClient(() => window.addEventListener('devils-rage-app:camera', cameraFromApp));
 

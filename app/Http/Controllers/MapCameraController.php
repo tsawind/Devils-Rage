@@ -167,10 +167,16 @@ final class MapCameraController extends Controller
         if (in_array($status, ['live', 'paused', 'standby'], true)) {
             $data['status'] = $status;
         }
+        $before = ['connection' => $mapCamera->map_connection_id, 'signature' => $mapCamera->signature_id];
         $mapCamera->fill($data);
         $this->rememberHole($mapCamera);
         $changed = $mapCamera->isDirty();
         $mapCamera->fill(['last_seen_at' => now()])->save();
+        // 30 Nov (Tsa: "can only be watching one place at a time per character"): moved off a
+        // hole, the camera stops the Watching it started there.
+        if ($before['connection'] !== $mapCamera->map_connection_id || $before['signature'] !== $mapCamera->signature_id) {
+            $this->unwatchHole($mapCamera, $before['connection'], $before['signature']);
+        }
         $this->watchHole($mapCamera);
         if ($changed) {
             CamerasChangedEvent::dispatch($map->id);
@@ -189,6 +195,7 @@ final class MapCameraController extends Controller
         $user = $request->user();
         abort_unless($mapCamera->user_id === $user->id || $user->can('manageAccess', $mapCamera->loadMissing('map')->map), 403);
         $mapCamera->fill(['status' => 'ended', 'ended_at' => now()])->save();
+        $this->unwatchHole($mapCamera, $mapCamera->map_connection_id, $mapCamera->signature_id);
         CamerasChangedEvent::dispatch($mapCamera->map_id);
 
         return response()->json(['ended' => true]);
@@ -365,6 +372,32 @@ final class MapCameraController extends Controller
             return;
         }
         $camera->signature_id = Signature::query()->where('map_connection_id', $camera->map_connection_id)->value('id');
+    }
+
+    /**
+     * 30 Nov: the Watching a camera started on a pipe / unjumped hole ends when the camera leaves
+     * it or stops, unless another camera still watches there. Watching someone started by hand
+     * (another name) is left alone.
+     */
+    private function unwatchHole(MapCamera $camera, ?int $connectionId, ?int $signatureId): void
+    {
+        $who = $camera->owner_name ?? $camera->character_name;
+        $others = fn (string $column, int $id): bool => MapCamera::query()->whereKeyNot($camera->id)->where($column, $id)->whereIn('status', MapCamera::ON_STATUSES)->exists();
+        $broadcaster = app(MapBroadcaster::class);
+        if ($connectionId !== null && ! $others('map_connection_id', $connectionId)) {
+            $connection = MapConnection::query()->find($connectionId);
+            if ($connection instanceof MapConnection && $connection->mass_watched_at !== null && $connection->mass_watched_by_name === $who) {
+                $connection->forceFill(['mass_watched_at' => null, 'mass_watched_by_name' => null])->save();
+                $broadcaster->connectionsUpserted($connection->map_id, MapConnection::query()->whereKey($connection->id)->with('signatures.signatureType', 'signatures.wormhole')->withJumpSummary()->get());
+            }
+        }
+        if ($signatureId !== null && ! $others('signature_id', $signatureId)) {
+            $signature = Signature::query()->with('mapSolarsystem')->find($signatureId);
+            if ($signature instanceof Signature && $signature->mass_watched_at !== null && $signature->mass_watched_by_name === $who) {
+                $signature->forceFill(['mass_watched_at' => null, 'mass_watched_by_name' => null])->save();
+                $broadcaster->signaturesChanged($signature->mapSolarsystem);
+            }
+        }
     }
 
     private function watchHole(MapCamera $camera): void

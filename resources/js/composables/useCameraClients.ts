@@ -1,4 +1,5 @@
 import MapCameraClientController from '@/actions/App/Http/Controllers/MapCameraClientController';
+import { appSignal } from '@/lib/desktopApp';
 import { jsonFetch } from '@/lib/jsonFetch';
 import { ref } from 'vue';
 
@@ -33,9 +34,21 @@ export async function controlCameraClient(name: string, change: { on?: boolean; 
     if (!slug.value) return false;
     // Show it at once; the share window's report confirms (or puts it back).
     clients.value = clients.value.map((client) => (client.name === name ? { ...client, ...change } : client));
+    // 30 Nov (Tsa: "I unchecked Camera on and it still shows it's on"): in the desktop app the
+    // share window is also told straight away by the app, not only over the mapper's messages.
+    appCameraControl(name, change);
     const answer = await jsonFetch<{ sent: boolean }>(MapCameraClientController.control(slug.value).url, 'POST', { client: name, ...change });
     if (!answer?.sent) void refreshCameraClients();
     return Boolean(answer?.sent);
+}
+
+/** 30 Nov: the same ask, through the desktop app (ignored outside it). */
+export function appCameraControl(name: string, change: { on?: boolean; pin?: string; watch?: string }): void {
+    const query = new URLSearchParams({ client: name });
+    if (change.on !== undefined) query.set('on', change.on ? '1' : '0');
+    if (change.pin !== undefined) query.set('pin', change.pin);
+    if (change.watch) query.set('watch', change.watch);
+    appSignal('camera-control?' + query.toString());
 }
 
 /** The client of yours called this (your character's name), if your share window has it. */
