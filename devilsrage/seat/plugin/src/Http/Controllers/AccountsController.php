@@ -53,7 +53,7 @@ class AccountsController extends Controller
 
         $accounts = Account::query()
             ->where('user_id', $user->id)
-            ->with(['characters.launchGroups', 'characters.character'])
+            ->with(['characters.launchGroups', 'characters.character', 'loginGroups'])
             ->ordered()
             ->get();
 
@@ -267,7 +267,7 @@ class AccountsController extends Controller
             ->keyBy('character_id');
         $accounts = Account::query()
             ->where('user_id', $user->id)
-            ->with(['characters.launchGroups', 'characters.character'])
+            ->with(['characters.launchGroups', 'characters.character', 'loginGroups'])
             ->ordered()
             ->get();
         $assigned = $accounts->flatMap(fn (Account $account) => $account->characters->pluck('character_id'))->all();
@@ -568,6 +568,33 @@ class AccountsController extends Controller
         });
 
         return back()->with('success', 'Launch groups saved.');
+    }
+
+    /**
+     * 29 Nov: the launch groups this account is in at its login screen (no character: the EVE
+     * launcher's Character: None, e.g. DailyLogin). Your own groups and the directors' open corp
+     * groups, as for characters. The page showed characters' groups only, so login-screen members
+     * (made in the app since 28 Nov) were invisible here.
+     */
+    public function setLoginGroups(Request $request, Account $account): RedirectResponse
+    {
+        $user = auth()->user();
+        $this->authorizeOwner($account);
+        $own = LaunchGroup::query()
+            ->where(fn ($query) => $query->where('user_id', $user->id)->orWhere(fn ($corp) => $corp->whereNull('user_id')->where('locked', false)))
+            ->pluck('id')->map(fn ($id): int => (int) $id);
+        $data = $request->validate([
+            'groups' => ['array'],
+            'groups.*' => ['integer', Rule::in($own->all())],
+        ]);
+        $chosen = collect($data['groups'] ?? [])->map(fn ($id): int => (int) $id)->unique()->values();
+
+        DB::transaction(function () use ($account, $own, $chosen): void {
+            $account->loginGroups()->detach($own->diff($chosen)->values()->all());
+            $account->loginGroups()->syncWithoutDetaching($chosen->all());
+        });
+
+        return back()->with('success', 'Login-screen groups saved.');
     }
 
     /**

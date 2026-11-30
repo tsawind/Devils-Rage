@@ -164,6 +164,7 @@
   .pills.open label { display: inline; }
   .pills .more { background: none; border: 1px dashed #3a3a44; border-radius: 999px; color: var(--muted); font-size: 11px; padding: 0 7px; cursor: pointer; order: 99; }
   .pills .more:hover { color: var(--text); border-color: #5a5a66; }
+  .pills.logins { margin: 4px 0 6px; align-items: center; }
   .pills { display: flex; }
   .incog-toggle { background: none; border: 0; padding: 0 2px; cursor: pointer; opacity: .35; font-size: 12px; }
   .incog-toggle:hover, .incog-toggle.on { opacity: 1; }
@@ -401,6 +402,21 @@
           @endphp
           @if($appsChar)
             <div class="eveapps"><span>🔐 Apps with access to these characters:</span><a href="https://developers.eveonline.com/authorized-apps?character={{ $appsChar }}" target="_blank" rel="noopener" data-apps="{{ $appsChar }}">EVE's third-party apps page ↗</a><span class="apps-tip">Top right there should say this account's login; if not, log out there and click again. Revoke old corps, old tools and temporary allies; keep devilsrage SeAT and devilsrage mapper.</span></div>
+          @endif
+
+          @if($ownGroups->isNotEmpty())
+            {{-- 29 Nov: groups this account joins at its login screen (no character), e.g. DailyLogin. --}}
+            @php
+              $loginTicked = $account->loginGroups->pluck('id')->all();
+            @endphp
+            <form class="pills logins" method="post" action="{{ route('devilsrage.accounts.logingroups', $account) }}" title="Launch groups this account joins at its login screen, with no character picked (the EVE launcher's Character: None), e.g. a daily-login group. + shows the rest.">
+              @csrf
+              <span class="muted" style="font-size: 12px">At the login screen in:</span>
+              <button class="more" type="button" title="Show every launch group to tick">+</button>
+              @foreach($ownGroups as $group)
+                <label class="{{ $group->user_id === null ? 'corp' : '' }}"><input type="checkbox" name="groups[]" value="{{ $group->id }}" @checked(in_array($group->id, $loginTicked, true)) onchange="this.form.submit()"><span>{{ $group->user_id === null ? '★ ' : '' }}{{ $group->name }}</span></label>
+              @endforeach
+            </form>
           @endif
 
           <div class="chars" data-account="{{ $account->id }}">

@@ -64,6 +64,7 @@ Route::group([
     Route::post('accounts/name', [AccountsController::class, 'saveName'])->name('devilsrage.accounts.name');
     Route::post('accounts/{account}/rename', [AccountsController::class, 'renameAccount'])->name('devilsrage.accounts.rename');
     Route::post('accounts/{account}/delete', [AccountsController::class, 'deleteAccount'])->name('devilsrage.accounts.delete');
+    Route::post('accounts/{account}/login-groups', [AccountsController::class, 'setLoginGroups'])->name('devilsrage.accounts.logingroups');
     Route::post('accounts/{account}/characters', [AccountsController::class, 'addCharacter'])->name('devilsrage.accounts.characters.add');
     Route::post('accounts/{account}/external', [AccountsController::class, 'addExternal'])->name('devilsrage.accounts.characters.external');
     Route::post('account-characters/{accountCharacter}/fits', [AccountsController::class, 'setExternalFits'])->name('devilsrage.accounts.characters.fits');
