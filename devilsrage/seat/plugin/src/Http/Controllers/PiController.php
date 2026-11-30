@@ -218,7 +218,36 @@ class PiController extends Controller
             'options' => $this->setupOptions($colonies, $prices, $taxRate),
             'alphaIds' => $alphaIds,
             'corpMap' => $this->corpMap($data, $leader),
+            'loginAccounts' => $this->loginAccounts((int) $user->id),
         ]);
+    }
+
+    /**
+     * 30 Nov: the Log in tab (desktop app only): your accounts and characters in order, the EVE
+     * account number the launcher knows them by, and whether each one is docked.
+     *
+     * @return list<array{nickname: string, launcher_user_id: ?int, characters: list<array{id: int, name: string, docked: ?bool, system: ?string}>}>
+     */
+    private function loginAccounts(int $userId): array
+    {
+        $accounts = Account::query()->where('user_id', $userId)->with(['characters' => fn ($q) => $q->orderBy('position')->orderBy('id')])->ordered()->get();
+        $ids = $accounts->flatMap(fn (Account $a) => $a->characters->pluck('character_id'))->map(fn ($id): int => (int) $id)->all();
+        $names = \Seat\Eveapi\Models\Character\CharacterInfo::query()->whereIn('character_id', $ids)->pluck('name', 'character_id');
+        $where = app(\DevilsRage\Seat\Services\Whereabouts::class)->of($ids);
+        $out = [];
+        foreach ($accounts as $account) {
+            $chars = [];
+            foreach ($account->characters as $link) {
+                if ($link->external) {
+                    continue;
+                }
+                $id = (int) $link->character_id;
+                $chars[] = ['id' => $id, 'name' => (string) ($names[$id] ?? $link->displayName()), 'docked' => $where[$id]['docked'] ?? null, 'system' => $where[$id]['system'] ?? null];
+            }
+            $out[] = ['nickname' => (string) $account->nickname, 'launcher_user_id' => $account->launcher_user_id === null ? null : (int) $account->launcher_user_id, 'characters' => $chars];
+        }
+
+        return $out;
     }
 
     /**

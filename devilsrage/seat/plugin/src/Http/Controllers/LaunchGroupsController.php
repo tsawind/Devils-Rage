@@ -46,6 +46,8 @@ class LaunchGroupsController extends Controller
             ->whereIn('character_id', $accounts->flatMap(fn (Account $a) => $a->characters->pluck('character_id'))->all())
             ->pluck('name', 'character_id');
         $groups = LaunchGroup::forUser((int) $user->id);
+        // 30 Nov: docked or in space, so the app warns before logging in a character in space.
+        $where = app(\DevilsRage\Seat\Services\Whereabouts::class)->of(array_map('intval', $names->keys()->all()));
         // 28 Nov: login-screen members, by group (only this member's accounts).
         $logins = [];
         foreach ($accounts as $account) {
@@ -61,7 +63,8 @@ class LaunchGroupsController extends Controller
             foreach ($account->characters as $link) {
                 $name = (string) ($names[$link->character_id] ?? $link->displayName());
                 // 20 Nov: its access level, for the Spy / Ally / Public marks on the app's previews and bars.
-                $chars[] = ['id' => (int) $link->character_id, 'name' => $name, 'level' => $link->accessLevel()];
+                $spot = $where[(int) $link->character_id] ?? null;
+                $chars[] = ['id' => (int) $link->character_id, 'name' => $name, 'level' => $link->accessLevel(), 'docked' => $spot['docked'] ?? null, 'system' => $spot['system'] ?? null];
                 foreach ($link->launchGroups as $group) {
                     $members[$group->id][] = ['name' => $name, 'account' => $account->nickname, 'character_id' => (int) $link->character_id];
                 }

@@ -106,4 +106,42 @@ class LauncherAccountsController extends Controller
 
         return response()->json(['saved' => $saved]);
     }
+
+    /**
+     * 30 Nov: Omega end date and PLEX vault of each EVE account, as the launcher shows them
+     * (Peepshow's "Read every account"), so nobody types them into Your accounts.
+     */
+    public function launcherStatus(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'accounts' => ['required', 'array', 'max:200'],
+            'accounts.*.launcher_user_id' => ['required', 'integer', 'min:1'],
+            'accounts.*.omega_until' => ['nullable', 'date_format:Y-m-d', 'after:2003-01-01', 'before:+5 years'],
+            'accounts.*.alpha' => ['required', 'boolean'],
+            'accounts.*.plex' => ['nullable', 'integer', 'between:0,100000000'],
+        ]);
+        $user = auth()->user();
+        $saved = 0;
+        DB::transaction(function () use ($data, $user, &$saved): void {
+            foreach ($data['accounts'] as $row) {
+                $account = Account::query()->where('user_id', $user->id)->where('launcher_user_id', $row['launcher_user_id'])->first();
+                if ($account === null) {
+                    continue;
+                }
+                $until = $row['alpha'] ? null : ($row['omega_until'] ?? $account->omega_until?->format('Y-m-d'));
+                $vault = $row['plex'] ?? $account->plex_vault;
+                $changes = ['omega_until' => $until, 'plex_vault' => $vault];
+                if ($account->omega_until?->format('Y-m-d') !== $until) {
+                    $changes['omega_reminded'] = null;
+                }
+                if ($vault !== $account->plex_vault) {
+                    $changes['plex_vault_at'] = now();
+                }
+                $account->update($changes);
+                $saved++;
+            }
+        });
+
+        return response()->json(['saved' => $saved]);
+    }
 }

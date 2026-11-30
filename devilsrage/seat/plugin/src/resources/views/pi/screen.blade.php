@@ -239,6 +239,7 @@
       <button type="button" data-tab="scan" title="Two scan screenshots in, one map of where both resources are hot">Scan combiner</button>
       @if($leader)<button type="button" data-tab="corp">Corp overview</button>@endif
       <button type="button" data-tab="alerts">Alerts</button>
+      <button type="button" data-tab="login" class="app-only" hidden title="Log a character in through the EVE launcher (desktop app only)">Log in</button>
     </nav>
     <span class="grow"></span>
     <nav class="tabs" aria-label="Prices from">
@@ -733,6 +734,25 @@
     </section>
     <p class="note">The desktop app's Parsec button: Settings in the app → Parsec. It only opens Parsec on this PC; you still do everything in EVE yourself.</p>
   </section>
+
+  {{-- ============================== Log in (desktop app) ============================== --}}
+  <section class="pane" id="pane-login" aria-label="Log in">
+    <div class="card">
+      <p class="muted small" style="margin-top:0">Logs a character straight in through the EVE launcher (it must be open and signed in): Peepshow opens the account in the launcher and holds on the character's portrait (Quick launch). Each account starts with its own client profile. Docked / in space is SeAT's last ESI location: a character in space asks first.</p>
+      <div id="login-said" class="small" style="min-height:1.4em"></div>
+      @foreach($loginAccounts as $acct)
+        <div class="login-acct" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 0;border-bottom:1px solid #222228">
+          <b style="min-width:7em">{{ $acct['nickname'] }}</b>
+          @if($acct['launcher_user_id'] === null)
+            <span class="muted small">the app hasn't seen this account log in yet</span>
+          @endif
+          @foreach($acct['characters'] as $c)
+            <button type="button" class="small login-char" @disabled($acct['launcher_user_id'] === null) data-account="{{ $acct['launcher_user_id'] }}" data-name="{{ $c['name'] }}" data-space="{{ $c['docked'] === false ? $c['system'] : '' }}" title="{{ $c['docked'] === null ? 'Location unknown' : ($c['docked'] ? 'Docked' : 'In space') }}{{ $c['system'] ? ' · '.$c['system'] : '' }}">▶ {{ $c['name'] }} <span class="muted">{{ $c['docked'] === null ? '' : ($c['docked'] ? '⚓' : '🚀') }}</span></button>
+          @endforeach
+        </div>
+      @endforeach
+    </div>
+  </section>
 </div>
 
 <script>
@@ -749,6 +769,20 @@
   };
   tabs.forEach((b) => b.addEventListener('click', () => { history.replaceState(null, '', '#' + b.dataset.tab); show(b.dataset.tab); }));
   show(location.hash.slice(1) || 'run');
+
+  // 30 Nov: the Log in tab, only in the desktop app (it asks the app, which drives the launcher).
+  if (app) {
+    document.querySelectorAll('.app-only').forEach((el) => { el.hidden = false; });
+    show(location.hash.slice(1) || 'run');
+    const said = document.getElementById('login-said');
+    window.addEventListener('devils-rage-app:played', (e) => { if (said) said.textContent = (e.detail && e.detail.said) || ''; });
+    document.querySelectorAll('.login-char').forEach((b) => b.addEventListener('click', () => {
+      const space = b.dataset.space;
+      if (space && !confirm(b.dataset.name + ' is IN SPACE in ' + space + ' (SeAT\'s last ESI location). Log it in anyway?')) return;
+      if (said) said.textContent = 'Logging in ' + b.dataset.name + '…';
+      try { window.open('https://dr-app.invalid/play-character?account=' + encodeURIComponent(b.dataset.account) + '&character=' + encodeURIComponent(b.dataset.name), '_blank'); } catch (err) {}
+    }));
+  }
 
   // Times in your own time zone, kept fresh.
   const dur = (s) => {
