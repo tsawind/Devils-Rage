@@ -381,6 +381,47 @@ final class MapCameraController extends Controller
      *
      * @return array{systems: list<array{id: int, name: string}>, connections: list<array{id: int, name: string}>, holes: list<array{id: int, name: string}>}
      */
+    /**
+     * 30 Nov: the client bar's 👁 Watch (desktop app): a small list of what this client's character
+     * can watch where it is now: its system's holes (pipes and unjumped holes), its structures,
+     * the system itself (not posted as intel) or a hostile fleet.
+     */
+    public function watchPick(Request $request, Map $map): \Inertia\Response
+    {
+        abort_unless(\App\Support\CameraPass::enabled(), 404);
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->can('update', $map), 403);
+        $client = mb_substr((string) $request->query('client', ''), 0, 80);
+        $character = $user->characters()->where('name', $client)->with('characterStatus')->first();
+        $solarsystemId = $character?->characterStatus?->solarsystem_id;
+        $here = $solarsystemId === null ? null : $map->mapSolarsystems()->with('solarsystem:id,name')->where('solarsystem_id', $solarsystemId)->first();
+        $holes = [];
+        $structures = [];
+        if ($here instanceof MapSolarsystem) {
+            $systems = $map->mapSolarsystems()->with('solarsystem:id,name')->get();
+            $names = $systems->mapWithKeys(fn (MapSolarsystem $system): array => [$system->id => $system->alias ?: $system->solarsystem->name]);
+            foreach ($map->mapConnections()->where(fn ($q) => $q->where('from_map_solarsystem_id', $here->id)->orWhere('to_map_solarsystem_id', $here->id))->with('signatures')->get() as $connection) {
+                $other = $connection->from_map_solarsystem_id === $here->id ? $connection->to_map_solarsystem_id : $connection->from_map_solarsystem_id;
+                $sig = $connection->signatures->firstWhere('map_solarsystem_id', $here->id);
+                $holes[] = ['pin' => 'c:'.$connection->id, 'label' => '→ '.($names[$other] ?? '?').($sig?->signature_id ? ' · '.mb_strtoupper(mb_substr((string) $sig->signature_id, 0, 3)) : '')];
+            }
+            foreach (Signature::query()->where('map_solarsystem_id', $here->id)->whereNull('map_connection_id')->whereRelation('signatureCategory', 'code', \App\Enums\SignatureCategory::Wormhole)->with('wormhole:id,name')->get() as $signature) {
+                $holes[] = ['pin' => 'h:'.$signature->id, 'label' => mb_strtoupper(mb_substr((string) $signature->signature_id, 0, 3)).($signature->wormhole !== null ? ' ('.$signature->wormhole->name.')' : '').' · not jumped'];
+            }
+            $structures = \App\Models\IntelStructure::query()->where('map_id', $map->id)->where('solarsystem_id', $solarsystemId)->orderBy('name')->get(['id', 'kind', 'name', 'owner'])
+                ->map(fn ($s): array => ['label' => trim(($s->name ?: $s->kind).($s->owner ? ' · '.$s->owner : ''))])->values()->all();
+        }
+
+        return Inertia::render('maps/CameraWatch', [
+            'map' => ['id' => $map->id, 'slug' => $map->slug],
+            'client' => $client,
+            'system' => $here instanceof MapSolarsystem ? ['pin' => 's:'.$here->id, 'name' => $here->alias ?: $here->solarsystem->name] : null,
+            'holes' => $holes,
+            'structures' => $structures,
+        ]);
+    }
+
     public static function placesFor(Map $map): array
     {
         $systems = $map->mapSolarsystems()->with('solarsystem:id,name')->get();

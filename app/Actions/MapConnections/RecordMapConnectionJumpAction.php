@@ -83,6 +83,8 @@ final readonly class RecordMapConnectionJumpAction
             $mass = $profile instanceof ShipProfile ? $profile->jumpMass($hot, $thread) : Type::loggedJumpMass($ship_type_id);
             $this->recordJumpOnMap($map, $character_id, $from_solarsystem_id, $to_solarsystem_id, $ship_type_id, $ship_name, $mass, $hot, $thread);
         }
+        // 30 Nov: a watching client that left its system stops watching there.
+        \App\Support\CameraPilots::moved($character_id, $to_solarsystem_id);
     }
 
     private function recordJumpOnMap(
@@ -126,6 +128,8 @@ final readonly class RecordMapConnectionJumpAction
             'is_hot' => $hot,
             'is_thread' => $thread,
         ]);
+        // 30 Nov: our own jump: the hole's camera events of the last minute were us.
+        \App\Support\CameraPilots::jumped($jump);
 
         /* Pending row: the connection may have been created between our first
          * lookup and the insert (the claim at creation time would then have

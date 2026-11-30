@@ -902,13 +902,34 @@ useOnClient(() => {
             if (run.id === event.camera_id) void wake(key);
         }
     });
-    useEcho<{ map_id: number; client: string; on: boolean | null; pin: string | null }>(getUserChannelName(me), CameraControlEvent, (event) => {
-        if (event.map_id !== props.map.id || !sources.value.some((item) => item.client === event.client)) return;
-        if (event.pin !== null) setClientPin(event.client, event.pin);
-        if (event.on !== null) void setClientOn(event.client, event.on);
-        reportClients();
-    });
+    useEcho<{ map_id: number; client: string; on: boolean | null; pin: string | null; watch?: string | null; label?: string | null }>(
+        getUserChannelName(me),
+        CameraControlEvent,
+        (event) => {
+            if (event.map_id !== props.map.id) return;
+            void controlClient(event.client, event.on, event.pin, event.watch ?? null);
+        },
+    );
 });
+/**
+ * The map (or the client bar's 👁 Watch) asks for one client: on / off, where to point it.
+ * 30 Nov: from Watch, a client this window doesn't share yet is added from the app's own
+ * picture, and its cameras stream right away (not waiting for a viewer).
+ */
+async function controlClient(client: string, on: boolean | null, pin: string | null, watchKind: string | null): Promise<void> {
+    if (!sources.value.some((item) => item.client === client)) {
+        if (!watchKind || !appCaptures() || on === false) return;
+        shareAppClient(client);
+        await nextTick();
+    }
+    if (pin !== null) setClientPin(client, pin);
+    if (on !== null) await setClientOn(client, on);
+    if (watchKind && on) {
+        const keys = new Set(workingBoxes(client).map((box) => box.key));
+        for (const key of runs.keys()) if (keys.has(key)) void wake(key);
+    }
+    reportClients();
+}
 // Patch 74 (app): the client bar's 📹 Camera on / off for one EVE client, same as the map's control.
 function cameraFromApp(event: Event): void {
     const detail = (event as CustomEvent<{ client?: unknown; on?: unknown }>).detail;

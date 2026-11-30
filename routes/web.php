@@ -307,6 +307,7 @@ Route::middleware('auth')->group(function () {
 
     // Patch 62: cameras (streaming an EVE window / screen through the video relay).
     Route::get('maps/{map}/cameras/share', [MapCameraController::class, 'share'])->name('maps.cameras.share');
+    Route::get('maps/{map}/cameras/watch', [MapCameraController::class, 'watchPick'])->name('maps.cameras.watch');
     Route::post('maps/{map}/cameras', [MapCameraController::class, 'store'])->middleware('throttle:120,1')->name('maps.cameras.store');
     Route::patch('map-cameras/{mapCamera}', [MapCameraController::class, 'update'])->middleware('throttle:240,1')->name('map-cameras.update');
     Route::delete('map-cameras/{mapCamera}', [MapCameraController::class, 'destroy'])->name('map-cameras.destroy');

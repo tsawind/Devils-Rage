@@ -18,7 +18,7 @@ final class CameraControlEvent implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets;
 
-    public function __construct(public int $user_id, public int $map_id, public string $client, public ?bool $on, public ?string $pin) {}
+    public function __construct(public int $user_id, public int $map_id, public string $client, public ?bool $on, public ?string $pin, public ?string $watch = null, public ?string $label = null) {}
 
     /**
      * @return array<int, Channel>
@@ -29,10 +29,10 @@ final class CameraControlEvent implements ShouldBroadcastNow
     }
 
     /**
-     * @return array{map_id: int, client: string, on: bool|null, pin: string|null}
+     * @return array{map_id: int, client: string, on: bool|null, pin: string|null, watch: string|null, label: string|null}
      */
     public function broadcastWith(): array
     {
-        return ['map_id' => $this->map_id, 'client' => $this->client, 'on' => $this->on, 'pin' => $this->pin];
+        return ['map_id' => $this->map_id, 'client' => $this->client, 'on' => $this->on, 'pin' => $this->pin, 'watch' => $this->watch, 'label' => $this->label];
     }
 }

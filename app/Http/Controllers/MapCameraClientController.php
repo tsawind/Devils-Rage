@@ -78,16 +78,21 @@ final class MapCameraClientController extends Controller
             'client' => ['required', 'string', 'max:80'],
             'on' => ['nullable', 'boolean'],
             'pin' => ['nullable', 'string', 'regex:/^([chs]:\d+)?$/'],
+            // 30 Nov: the client bar's 👁 Watch: what it watches (hole / structure / system / fleet) and its name.
+            'watch' => ['nullable', 'string', 'in:hole,structure,system,fleet'],
+            'label' => ['nullable', 'string', 'max:120'],
         ]);
         /** @var list<array{name: string}> $clients */
         $clients = Cache::get(self::key($user, $map), []);
         $known = collect($clients)->contains(fn (array $client): bool => $client['name'] === $data['client']);
-        if (! $known) {
+        // 30 Nov: from the 👁 Watch list the share window adds the client itself (the app takes its
+        // picture), so an unknown client is sent too.
+        if (! $known && ! isset($data['watch'])) {
             return response()->json(['sent' => false, 'message' => 'That client isn\'t in your share window (share its EVE window there first).'], 422);
         }
-        CameraControlEvent::dispatch($user->id, $map->id, (string) $data['client'], isset($data['on']) ? (bool) $data['on'] : null, $request->has('pin') ? (string) ($data['pin'] ?? '') : null);
+        CameraControlEvent::dispatch($user->id, $map->id, (string) $data['client'], isset($data['on']) ? (bool) $data['on'] : null, $request->has('pin') ? (string) ($data['pin'] ?? '') : null, $data['watch'] ?? null, $data['label'] ?? null);
 
-        return response()->json(['sent' => true]);
+        return response()->json(['sent' => true, 'known' => $known]);
     }
 
     private function member(Request $request, Map $map): User

@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Event;
 
 use function Pest\Laravel\actingAs;
+use function Pest\Laravel\get;
 use function Pest\Laravel\getJson;
 use function Pest\Laravel\postJson;
 use function Pest\Laravel\putJson;
@@ -116,4 +117,26 @@ it('keeps viewers and the relay-less mapper out', function () {
     config(['cameras.secret' => null]);
     actingAs(clientPilot($map));
     getJson(route('maps.camera-clients.index', $map))->assertNotFound();
+});
+
+it('sends a 👁 Watch pick even for a client the share window does not have yet', function () {
+    Event::fake([CameraControlEvent::class]);
+    $map = Map::factory()->create();
+    actingAs(clientPilot($map));
+
+    postJson(route('maps.camera-clients.control', $map), ['client' => 'Nobody', 'on' => true, 'pin' => 's:4', 'watch' => 'fleet', 'label' => 'hostile fleet'])
+        ->assertSuccessful()
+        ->assertJsonPath('known', false);
+
+    Event::assertDispatched(CameraControlEvent::class, fn (CameraControlEvent $event): bool => $event->client === 'Nobody' && $event->watch === 'fleet' && $event->pin === 's:4');
+    postJson(route('maps.camera-clients.control', $map), ['client' => 'Nobody', 'watch' => 'party'])->assertUnprocessable();
+});
+
+it('opens the watch list for a client whose character is not on the map', function () {
+    $map = Map::factory()->create();
+    actingAs(clientPilot($map));
+
+    get(route('maps.cameras.watch', ['map' => $map, 'client' => 'Somebody']))
+        ->assertSuccessful()
+        ->assertInertia(fn ($page) => $page->component('maps/CameraWatch')->where('client', 'Somebody')->where('system', null));
 });
