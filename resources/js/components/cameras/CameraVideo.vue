@@ -55,7 +55,8 @@ const isMine = () => cameras.value.find((camera) => camera.id === cameraId)?.min
 /** 30 Nov: the share window's answer, waiting on the mapper. */
 async function fetchAnswer(key: string): Promise<string | null> {
     const answer = await jsonFetch<{ sdp: string | null }>(MapCameraController.directSdp(cameraId, { query: { key, step: 'answer' } }).url);
-    return answer?.sdp ?? null;
+    // The mapper trims what it's sent: SDP lines end with CRLF.
+    return answer?.sdp ? answer.sdp.replace(/\s*$/, '\r\n') : null;
 }
 
 async function connectDirect(): Promise<boolean> {

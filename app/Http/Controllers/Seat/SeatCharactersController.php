@@ -40,13 +40,13 @@ final class SeatCharactersController extends Controller
 
         $tokens = EsiToken::query()
             ->whereIn('character_id', $ids)
-            ->with('scopes:id,name')
+            ->with('esiScopes')
             ->get(['id', 'character_id', 'refresh_token']);
         // 30 Nov: a working login has every permission the mapper asks for now (structures,
         // fatigue… were added later), so "Mapper ✓" turns into "Mapper add" until it's renewed.
         $wanted = \App\Models\EsiScope::query()->where('is_default', true)->pluck('name')->all();
         $loggedIn = $tokens
-            ->filter(fn (EsiToken $token): bool => $token->refresh_token !== null && array_diff($wanted, $token->scopes->pluck('name')->all()) === [])
+            ->filter(fn (EsiToken $token): bool => $token->refresh_token !== null && array_diff($wanted, $token->esiScopes->pluck('name')->all()) === [])
             ->pluck('character_id')->map(fn ($id): int => (int) $id)->flip();
         $known = $tokens->pluck('character_id')->map(fn ($id): int => (int) $id)->flip();
         $chatLogOff = Character::query()->whereIn('id', $ids)->where('chat_log_to_file', false)->pluck('id')->map(fn ($id): int => (int) $id)->values();

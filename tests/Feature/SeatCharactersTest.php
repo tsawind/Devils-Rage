@@ -33,7 +33,7 @@ function mapperToken(Character $character, ?string $refresh = 'refresh', bool $a
     ]);
     // 30 Nov: a working login has every permission the mapper asks for now.
     if ($allScopes) {
-        EsiToken::query()->where('character_id', $character->id)->sole()->scopes()->sync(\App\Models\EsiScope::query()->where('is_default', true)->pluck('id'));
+        EsiToken::query()->where('character_id', $character->id)->sole()->esiScopes()->sync(\App\Models\EsiScope::query()->where('is_default', true)->pluck('id'));
     }
 }
 

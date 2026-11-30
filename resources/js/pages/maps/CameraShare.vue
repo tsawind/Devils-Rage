@@ -893,7 +893,7 @@ useOnClient(() => {
             // 30 Nov: the offer waits on the mapper (the event only says it's there).
             void (async () => {
                 const sdp = event.sdp || (await jsonFetch<{ sdp: string | null }>(MapCameraController.directSdp(event.camera_id, { query: { key: event.key, step: 'offer' } }).url))?.sdp;
-                if (sdp) void answerDirect(event.camera_id, event.key, sdp);
+                if (sdp) void answerDirect(event.camera_id, event.key, sdp.replace(/\s*$/, '\r\n'));
             })();
         }
         if (event.step === 'bye') {
