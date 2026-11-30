@@ -381,19 +381,20 @@ final class MapCameraController extends Controller
      */
     private function unwatchHole(MapCamera $camera, ?int $connectionId, ?int $signatureId): void
     {
-        $who = $camera->owner_name ?? $camera->character_name;
+        // 30 Nov: the character (the map shows "Tsa · main Tsawind · on LuigiSquirrel" from it).
+        $who = $camera->character_name ?? $camera->owner_name;
         $others = fn (string $column, int $id): bool => MapCamera::query()->whereKeyNot($camera->id)->where($column, $id)->whereIn('status', MapCamera::ON_STATUSES)->exists();
         $broadcaster = app(MapBroadcaster::class);
         if ($connectionId !== null && ! $others('map_connection_id', $connectionId)) {
             $connection = MapConnection::query()->find($connectionId);
-            if ($connection instanceof MapConnection && $connection->mass_watched_at !== null && $connection->mass_watched_by_name === $who) {
+            if ($connection instanceof MapConnection && $connection->mass_watched_at !== null && in_array($connection->mass_watched_by_name, [$who, $camera->owner_name], true)) {
                 $connection->forceFill(['mass_watched_at' => null, 'mass_watched_by_name' => null])->save();
                 $broadcaster->connectionsUpserted($connection->map_id, MapConnection::query()->whereKey($connection->id)->with('signatures.signatureType', 'signatures.wormhole')->withJumpSummary()->get());
             }
         }
         if ($signatureId !== null && ! $others('signature_id', $signatureId)) {
             $signature = Signature::query()->with('mapSolarsystem')->find($signatureId);
-            if ($signature instanceof Signature && $signature->mass_watched_at !== null && $signature->mass_watched_by_name === $who) {
+            if ($signature instanceof Signature && $signature->mass_watched_at !== null && in_array($signature->mass_watched_by_name, [$who, $camera->owner_name], true)) {
                 $signature->forceFill(['mass_watched_at' => null, 'mass_watched_by_name' => null])->save();
                 $broadcaster->signaturesChanged($signature->mapSolarsystem);
             }
@@ -406,7 +407,8 @@ final class MapCameraController extends Controller
             return;
         }
         $broadcaster = app(MapBroadcaster::class);
-        $who = $camera->owner_name ?? $camera->character_name;
+        // 30 Nov: the character (the map shows "Tsa · main Tsawind · on LuigiSquirrel" from it).
+        $who = $camera->character_name ?? $camera->owner_name;
         if ($camera->map_connection_id !== null) {
             $connection = MapConnection::query()->find($camera->map_connection_id);
             if (! $connection instanceof MapConnection) {
@@ -455,15 +457,23 @@ final class MapCameraController extends Controller
         $holes = [];
         $structures = [];
         if ($here instanceof MapSolarsystem) {
-            $systems = $map->mapSolarsystems()->with('solarsystem:id,name')->get();
-            $names = $systems->mapWithKeys(fn (MapSolarsystem $system): array => [$system->id => $system->alias ?: $system->solarsystem->name]);
-            foreach ($map->mapConnections()->where(fn ($q) => $q->where('from_map_solarsystem_id', $here->id)->orWhere('to_map_solarsystem_id', $here->id))->with('signatures')->get() as $connection) {
+            $systems = $map->mapSolarsystems()->with(['solarsystem:id,name', 'wormholeSystem'])->get();
+            // 30 Nov (Tsa: "D is Delta C3k"): "Delta (J113451) · C3".
+            $names = $systems->mapWithKeys(function (MapSolarsystem $system): array {
+                $name = $system->solarsystem->name;
+                $class = $system->wormholeSystem?->class?->value;
+                $label = ($system->alias && $system->alias !== $name ? $system->alias.' ('.$name.')' : $name).($class !== null && is_numeric($class) && (int) $class <= 6 ? ' · C'.$class : '');
+
+                return [$system->id => $label];
+            });
+            foreach ($map->mapConnections()->where(fn ($q) => $q->where('from_map_solarsystem_id', $here->id)->orWhere('to_map_solarsystem_id', $here->id))->with('signatures.wormhole')->get() as $connection) {
                 $other = $connection->from_map_solarsystem_id === $here->id ? $connection->to_map_solarsystem_id : $connection->from_map_solarsystem_id;
                 $sig = $connection->signatures->firstWhere('map_solarsystem_id', $here->id);
-                $holes[] = ['pin' => 'c:'.$connection->id, 'label' => '→ '.($names[$other] ?? '?').($sig?->signature_id ? ' · '.mb_strtoupper(mb_substr((string) $sig->signature_id, 0, 3)) : '')];
+                $holes[] = ['pin' => 'c:'.$connection->id, 'label' => '→ '.($names[$other] ?? '?').($sig?->signature_id ? ' · '.mb_strtoupper(mb_substr((string) $sig->signature_id, 0, 3)) : '').($sig?->wormhole ? ' ('.$sig->wormhole->name.')' : '')];
             }
             foreach (Signature::query()->where('map_solarsystem_id', $here->id)->whereNull('map_connection_id')->whereRelation('signatureCategory', 'code', \App\Enums\SignatureCategory::Wormhole)->with('wormhole:id,name')->get() as $signature) {
-                $holes[] = ['pin' => 'h:'.$signature->id, 'label' => mb_strtoupper(mb_substr((string) $signature->signature_id, 0, 3)).($signature->wormhole !== null ? ' ('.$signature->wormhole->name.')' : '').' · not jumped'];
+                $leads = $signature->wormhole?->leads_to;
+                $holes[] = ['pin' => 'h:'.$signature->id, 'label' => ($signature->alias ? $signature->alias.' · ' : '').mb_strtoupper(mb_substr((string) $signature->signature_id, 0, 3)).($signature->wormhole !== null ? ' ('.$signature->wormhole->name.($leads ? ' → '.mb_strtoupper((string) $leads) : '').')' : '').' · not jumped yet'];
             }
             $structures = \App\Models\IntelStructure::query()->where('map_id', $map->id)->where('solarsystem_id', $solarsystemId)->orderBy('name')->get(['id', 'kind', 'name', 'owner'])
                 ->map(fn ($s): array => ['label' => trim(($s->name ?: $s->kind).($s->owner ? ' · '.$s->owner : ''))])->values()->all();

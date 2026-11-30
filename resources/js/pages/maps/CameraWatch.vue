@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
                 title="Watch the system; not posted in the intel"
                 @click="pick('system', system.pin, system.name)"
             >
-                Just watch {{ system.name }} <span class="text-neutral-500">· not in intel</span>
+                Stream and record everything in {{ system.name }} <span class="text-neutral-500">· not posted to intel</span>
             </button>
             <button
                 type="button"

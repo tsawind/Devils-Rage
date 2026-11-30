@@ -207,6 +207,37 @@ const CAMERA_TEXT: Record<string, string> = {
     local_in: '＋ Pilot in local',
     local_out: '－ Pilot left local',
 };
+// 30 Nov (Tsa: "Luigi still doesn't have the watching menu"): a hole nobody has jumped yet (the
+// dotted pipe) that's being watched gets a small chip too: its cameras and your clients there.
+type TPendingWatch = { key: string; signatureId: number; label: string; who: string; left: number; top: number };
+const pendingItems = computed((): TPendingWatch[] => {
+    const scale = store.scale.value;
+    const result: TPendingWatch[] = [];
+    for (const placeholder of store.placeholders.value) {
+        const parent = store.systems.get(placeholder.parentId);
+        const hole = parent?.pending_holes?.find((candidate) => candidate.id === placeholder.signatureId);
+        if (!parent || !hole?.mass_watched_at) continue;
+        const position = store.renderPosition(placeholder.nodeId) ?? store.renderPosition(parent.id);
+        if (!position) continue;
+        const sig = String(hole.signature_id ?? '').slice(0, 3).toUpperCase();
+        result.push({
+            key: `h:${hole.id}`,
+            signatureId: hole.id,
+            label: `${displayAlias(parent.alias) || parent.solarsystem.name} → ${sig || 'hole'}${placeholder.wormhole ? ' (' + placeholder.wormhole.toUpperCase() + ')' : ''}`,
+            who: pilotName(hole.mass_watched_by_name),
+            left: (position.x - ANCHOR_OFFSET.x) * scale,
+            top: (position.y - ANCHOR_OFFSET.y) * scale - 26,
+        });
+    }
+    return result;
+});
+const pendingCameras = (item: TPendingWatch): TCamera[] => allCameras.value.filter((camera) => camera.signature_id === item.signatureId);
+const watchesPending = (client: TCameraClient, item: TPendingWatch): boolean => client.on && client.pin === item.key;
+function togglePendingClient(client: TCameraClient, item: TPendingWatch): void {
+    if (watchesPending(client, item)) void controlCameraClient(client.name, { on: false });
+    else void controlCameraClient(client.name, { pin: item.key, on: true });
+}
+
 function camerasOn(item: TWatched): TCamera[] {
     return allCameras.value.filter((camera) => camera.map_connection_id === item.connection.id);
 }
@@ -322,6 +353,38 @@ const mass = (kg: number) => formatMass(kg);
 
 <template>
     <div class="pointer-events-none absolute inset-0">
+        <div
+            v-for="item in pendingItems"
+            :key="item.key"
+            class="pointer-events-auto absolute z-20 flex max-w-[300px] flex-wrap items-center gap-1 rounded-md border border-sky-600/70 bg-neutral-950/95 px-1.5 py-0.5 text-[11px] text-sky-200 shadow"
+            :style="{ left: `${item.left}px`, top: `${Math.max(0, item.top)}px` }"
+            :title="`Watching ${item.label} (not jumped yet) · ${item.who}`"
+            @click.stop
+            @pointerdown.stop
+        >
+            <span>👁 {{ item.label }}</span>
+            <template v-for="camera in pendingCameras(item)" :key="camera.id">
+                <button
+                    v-if="camera.kind !== 'watch'"
+                    type="button"
+                    class="rounded border border-purple-700 px-1 text-purple-200 hover:bg-purple-900"
+                    :title="`Watch ${camera.name} · ${camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?')}`"
+                    @click="(event: MouseEvent) => openCameraPreview(camera.id, event.clientX, event.clientY)"
+                >
+                    📹 {{ camera.character ?? camera.name }}
+                </button>
+            </template>
+            <button
+                v-for="client in cameraClients.filter((c) => watchesPending(c, item))"
+                :key="client.name"
+                type="button"
+                class="rounded border border-red-500 bg-red-950/60 px-1 text-red-200"
+                :title="`${client.name}'s camera watches this hole: click to turn it off`"
+                @click="togglePendingClient(client, item)"
+            >
+                ✕ {{ client.name }}
+            </button>
+        </div>
         <template v-for="item in items" :key="item.connection.id">
             <!-- Patch 40c: shrunk (double-click): a tiny chip -->
             <div
