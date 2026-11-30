@@ -439,7 +439,11 @@
                   $rowSheet = $sheet[(int) $link->character_id] ?? null;
                 @endphp
                 <span class="pp"><img class="pic {{ ($rowSheet['training'] ?? null) ? 'training' : '' }}" data-sheet='@json($rowSheet)' data-name="{{ $link->displayName() }}" src="https://images.evetech.net/characters/{{ $link->character_id }}/portrait?size=64" alt="" loading="lazy">@if(($rowSheet['total_sp'] ?? 0) > 0)<small title="{{ number_format($rowSheet['total_sp']) }} skill points">{{ $rowSheet['total_sp'] >= 1000000 ? number_format($rowSheet['total_sp'] / 1000000, 1).'M' : number_format($rowSheet['total_sp'] / 1000).'k' }}</small>@endif</span>
-                <span class="cn" title="{{ $link->displayName() }}">{{ $link->displayName() }} <button class="incog-toggle" type="button" data-name="{{ $link->displayName() }}" hidden title="This PC only: hide it from the mapper and SeAT features in the app (spy alts)">🕶</button>@php($where = $whereabouts[(int) $link->character_id] ?? null)@if($where)<small class="where {{ $where['docked'] ? '' : 'space' }}" title="SeAT's last ESI location{{ $where['at'] ? ', '.\Illuminate\Support\Carbon::parse($where['at'])->diffForHumans() : '' }}">{{ $where['docked'] ? '⚓ Docked' : '🚀 In space' }} · {{ $where['system'] }}</small>@endif</span>
+                @php
+                  $where = $whereabouts[(int) $link->character_id] ?? null;
+                  $whereHtml = $where === null ? '' : '<small class="where '.($where['docked'] ? '' : 'space').'" title="'.e("SeAT's last ESI location".($where['at'] ? ', '.\Illuminate\Support\Carbon::parse($where['at'])->diffForHumans() : '')).'">'.e(($where['docked'] ? '⚓ Docked' : '🚀 In space').' · '.$where['system']).'</small>';
+                @endphp
+                <span class="cn" title="{{ $link->displayName() }}">{{ $link->displayName() }} <button class="incog-toggle" type="button" data-name="{{ $link->displayName() }}" hidden title="This PC only: hide it from the mapper and SeAT features in the app (spy alts)">🕶</button>{!! $whereHtml !!}</span>
                 @if(in_array($st['seat'], ['ok', 'external'], true))
                   <span class="chip {{ $lab[1] }}" title="{{ $lab[2] }}">{{ $lab[0] }}</span>
                 @elseif($st['seat'] === 'public')
