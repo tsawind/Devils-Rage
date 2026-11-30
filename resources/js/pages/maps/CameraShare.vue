@@ -885,7 +885,11 @@ let reportTimer: ReturnType<typeof setTimeout> | null = null;
 function reportClients(soon = true): void {
     if (reportTimer) clearTimeout(reportTimer);
     reportTimer = setTimeout(
-        () => void jsonFetch(MapCameraClientController.report(props.map.slug).url, 'PUT', { clients: clientReport.value }),
+        () => {
+            void jsonFetch(MapCameraClientController.report(props.map.slug).url, 'PUT', { clients: clientReport.value });
+            // 30 Nov: the client bars' 👁 shows which clients' cameras are on.
+            appSignal('camera-state?' + clientReport.value.filter((client) => client.on).map((client) => 'c=' + encodeURIComponent(client.name)).join('&'));
+        },
         soon ? 400 : 0,
     );
 }
