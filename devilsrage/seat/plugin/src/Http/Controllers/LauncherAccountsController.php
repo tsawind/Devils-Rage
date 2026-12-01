@@ -141,8 +141,12 @@ class LauncherAccountsController extends Controller
 
                     continue;
                 }
-                $model = $own->first(fn ($g): bool => mb_strtolower((string) $g->name) === mb_strtolower($name))
-                    ?? \DevilsRage\Seat\Models\LaunchGroup::query()->create(['user_id' => $user->id, 'name' => $name, 'locked' => false]);
+                // 30 Nov (tsawind20 crept into PI 1 from a half-built launcher group): a group Your
+                // accounts already has is the app's to keep; only a group new to it is filled in here.
+                if ($own->contains(fn ($g): bool => mb_strtolower((string) $g->name) === mb_strtolower($name))) {
+                    continue;
+                }
+                $model = \DevilsRage\Seat\Models\LaunchGroup::query()->create(['user_id' => $user->id, 'name' => $name, 'locked' => false]);
                 $kept[] = (int) $model->id;
                 $report['groups']++;
                 $characterIds = [];
