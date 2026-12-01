@@ -69,6 +69,8 @@ const emit = defineEmits<{ copyWayBack: []; rename: [] }>();
 
 // ---- Combat chains ------------------------------------------------------------
 const chainHex = computed(() => combatColorHex(system.combat_color));
+/** 1 Dec (Tsa: "shouldn't this show up on the map"): a known home with no occupier typed shows whose home it is. */
+const shownOccupier = computed(() => system.occupier_alias || system.home_of || '');
 const chainLabel = computed(() => combatColorLabel(system.combat_color));
 const isCombatHome = computed(() => Boolean(system.combat_home && chainHex.value));
 const isCombatPulsing = computed(() => isCombatHome.value && Boolean(system.combat_active));
@@ -382,7 +384,7 @@ function handleSubmit() {
                 >
                     *{{ wayBack.code ?? '???' }}
                 </button>
-                <SolarsystemOccupier v-if="system.occupier_alias" :occupier="system.occupier_alias" :status="system.status" />
+                <SolarsystemOccupier v-if="shownOccupier" :occupier="shownOccupier" :status="system.status" />
                 <span
                     v-if="resolvedSolarsystem.region && !isWormholeClass(resolvedSolarsystem.class)"
                     class="min-w-0 truncate text-xs text-muted-foreground"
@@ -395,8 +397,8 @@ function handleSubmit() {
                 />
             </div>
             <!-- Patch 27: the occupier alias on the second line, coloured by status -->
-            <div v-else-if="system.occupier_alias" class="col-span-3 row-start-2 flex min-w-0 items-center gap-1">
-                <SolarsystemOccupier :occupier="system.occupier_alias" :status="system.status" />
+            <div v-else-if="shownOccupier" class="col-span-3 row-start-2 flex min-w-0 items-center gap-1">
+                <SolarsystemOccupier :occupier="shownOccupier" :status="system.status" />
                 <span v-if="resolvedSolarsystem.region && !isWormholeClass(resolvedSolarsystem.class)" class="min-w-0 truncate text-xs text-muted-foreground">{{
                     resolvedSolarsystem.region.name
                 }}</span>
