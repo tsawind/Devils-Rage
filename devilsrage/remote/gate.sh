@@ -525,6 +525,86 @@ case "$ACTION" in
             }
         ' 2>&1 | cut -c1-260
         ;;
+    seat-pi-oma-template)
+        # 30 Nov: Tsa's P2→P4 Organic Mortar Applicator planets (Tsawind's J145735 V and IX) as
+        # templates with new routes: any P2 in any launchpad feeds every advanced factory, P3 and
+        # OMA spread one per pad, P0→P1 in the storage. Saved to Tsawind's Templates (not shared).
+        cd "$HOME/seat-docker"
+        docker compose exec -T front php artisan tinker --execute='
+            $cid = DB::table("character_infos")->where("name", "Tsawind")->value("character_id");
+            $owner = (int) DB::table("refresh_tokens")->where("character_id", $cid)->value("user_id");
+            $tid = fn ($n) => (int) DB::table("invTypes")->where("typeName", $n)->value("typeID");
+            $vol = fn ($n) => (float) DB::table("invTypes")->where("typeName", $n)->value("volume");
+            $ox = $tid("Oxides"); $co = $tid("Coolant"); $mp = $tid("Mechanical Parts"); $ce = $tid("Consumer Electronics");
+            $cond = $tid("Condensates"); $robo = $tid("Robotics"); $oma = $tid("Organic Mortar Applicators");
+            echo "volumes m3: P2 ", $vol("Oxides"), " | Condensates ", $vol("Condensates"), " | Robotics ", $vol("Robotics"), " | OMA ", $vol("Organic Mortar Applicators"), " | Bacteria ", $vol("Bacteria"), PHP_EOL;
+            foreach (["J145735 V", "J145735 IX"] as $pname) {
+                $pid = DB::table("planets")->where("name", $pname)->value("planet_id");
+                $md = DB::table("mapDenormalize")->where("itemID", $pid)->first(["typeID", "radius"]);
+                $cp = DB::table("character_planets")->where("character_id", $cid)->where("planet_id", $pid)->first();
+                $pins = DB::table("character_planet_pins")->where("character_id", $cid)->where("planet_id", $pid)->orderBy("pin_id")->get();
+                $idx = []; $P = []; $kind = [];
+                foreach ($pins as $i => $p) {
+                    $idx[$p->pin_id] = $i + 1;
+                    $name = (string) DB::table("invTypes")->where("typeID", $p->type_id)->value("typeName");
+                    $k = str_contains($name, "Launchpad") ? "pad" : (str_contains($name, "Storage") ? "store" : (str_contains($name, "Extractor") ? "ecu" : (str_contains($name, "High-Tech") ? "ht" : (str_contains($name, "Advanced") ? "adv" : (str_contains($name, "Basic") ? "basic" : "cc")))));
+                    $kind[$i + 1] = $k;
+                    $S = $p->schematic_id ? (int) $p->schematic_id : null;
+                    $H = 0;
+                    if ($k === "ecu") {
+                        $x = DB::table("character_planet_extractors")->where("character_id", $cid)->where("planet_id", $pid)->where("pin_id", $p->pin_id)->first();
+                        $S = $x ? (int) $x->product_type_id : null;
+                        try { $H = (int) DB::table("character_planet_heads")->where("character_id", $cid)->where("planet_id", $pid)->where("extractor_id", $p->pin_id)->count(); } catch (\Throwable $e) { $H = 0; }
+                    }
+                    $P[] = ["H" => $H, "La" => round((float) $p->latitude, 5), "Lo" => round((float) $p->longitude, 5), "S" => $S, "T" => (int) $p->type_id];
+                }
+                $L = []; $adj = [];
+                foreach (DB::table("character_planet_links")->where("character_id", $cid)->where("planet_id", $pid)->get() as $l) {
+                    $a = $idx[$l->source_pin_id] ?? null; $b = $idx[$l->destination_pin_id] ?? null;
+                    if (! $a || ! $b) { continue; }
+                    $L[] = ["D" => $b, "Lv" => (int) $l->link_level, "S" => $a];
+                    $adj[$a][] = $b; $adj[$b][] = $a;
+                }
+                $path = function ($a, $b) use ($adj) {
+                    $prev = [$a => 0]; $q = [$a];
+                    while ($q) { $n = array_shift($q); if ($n === $b) { break; } foreach ($adj[$n] ?? [] as $m) { if (! isset($prev[$m])) { $prev[$m] = $n; $q[] = $m; } } }
+                    if (! isset($prev[$b])) { return null; }
+                    $out = [$b]; while ($out[0] !== $a) { array_unshift($out, $prev[$out[0]]); }
+                    return $out;
+                };
+                $R = []; $bad = 0;
+                $route = function ($a, $b, $t, $q) use (&$R, &$bad, $path) { $p = $path($a, $b); if ($p === null) { $bad++; return; } $R[] = ["P" => $p, "Q" => $q, "T" => $t]; };
+                // P0→P1 as it is now (extractor → storage → basic → storage, Bacteria → high-tech).
+                $p01 = 0;
+                foreach (DB::table("character_planet_routes")->where("character_id", $cid)->where("planet_id", $pid)->get() as $r) {
+                    $a = $idx[$r->source_pin_id] ?? null; $b = $idx[$r->destination_pin_id] ?? null;
+                    if ($a && $b && in_array($kind[$a], ["ecu", "basic", "store"], true) && in_array($kind[$b], ["store", "basic", "ht"], true)) { $route($a, $b, (int) $r->content_type_id, (int) $r->quantity); $p01++; }
+                }
+                $pads = array_keys(array_filter($kind, fn ($k) => $k === "pad"));
+                $condF = []; $roboF = []; $htF = [];
+                foreach ($P as $i => $p) {
+                    if ($kind[$i + 1] === "adv" && $p["S"] === 90) { $condF[] = $i + 1; }
+                    if ($kind[$i + 1] === "adv" && $p["S"] === 97) { $roboF[] = $i + 1; }
+                    if ($kind[$i + 1] === "ht") { $htF[] = $i + 1; }
+                }
+                // Every pad feeds every advanced factory both of its P2s; outputs one per pad.
+                foreach ($condF as $n => $f) { foreach ($pads as $pad) { $route($pad, $f, $ox, 10); $route($pad, $f, $co, 10); } $route($f, $pads[$n % count($pads)], $cond, 3); }
+                foreach ($roboF as $n => $f) { foreach ($pads as $pad) { $route($pad, $f, $mp, 10); $route($pad, $f, $ce, 10); } $route($f, $pads[$n % count($pads)], $robo, 3); }
+                foreach ($htF as $n => $f) { foreach ($pads as $pad) { $route($pad, $f, $cond, 6); $route($pad, $f, $robo, 6); } $route($f, $pads[$n % count($pads)], $oma, 1); }
+                $kindName = DB::table("invTypes")->where("typeID", $md->typeID)->value("typeName");
+                $tpl = ["CmdCtrLv" => (int) ($cp->upgrade_level ?? 5), "Cmt" => "DR OMA ".$pname." any P2 any pad", "Diam" => round(2 * $md->radius / 1000, 1), "L" => $L, "P" => $P, "Pln" => (int) $md->typeID, "R" => $R];
+                $body = json_encode($tpl, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+                echo PHP_EOL, "=== ", $pname, " (", $kindName, "): ", count($P), " pins, ", count($L), " links, ", count($R), " routes (", $p01, " P0/P1 kept), ", count($pads), " pads, ", count($condF), " Condensates + ", count($roboF), " Robotics + ", count($htF), " OMA plants", $bad ? ", ".$bad." routes with no link path!" : "", PHP_EOL;
+                $hops = []; foreach ($R as $r) { for ($j = 1; $j < count($r["P"]); $j++) { $e = min($r["P"][$j-1], $r["P"][$j])."-".max($r["P"][$j-1], $r["P"][$j]); $hops[$e] = ($hops[$e] ?? 0) + 1; } }
+                arsort($hops); echo "busiest links (routes over them): ", implode(", ", array_slice(array_map(fn ($k, $v) => $k.":".$v, array_keys($hops), $hops), 0, 8)), PHP_EOL;
+                $parsed = DevilsRage\Seat\Pi\PiTemplate::parse($body);
+                $name = mb_substr("P4 OMA · ".$pname." · any P2 in any pad", 0, 80);
+                DevilsRage\Seat\Models\PiTemplate::query()->where("user_id", $owner)->where("name", $name)->delete();
+                DevilsRage\Seat\Models\PiTemplate::query()->updateOrCreate(["user_id" => $owner, "fingerprint" => DevilsRage\Seat\Pi\PiTemplate::fingerprint($parsed)], ["name" => $name, "note" => "Tsawind layout with new routes: put Oxides, Coolant, Mechanical Parts and Consumer Electronics in any of the 4 launchpads; every advanced factory pulls from all 4; Condensates, Robotics and OMA go one factory per pad. P0/P1 stay in the storage. Runs about 2 OMA an hour (half the plants), so keep room in the pads for the OMA.", "body" => $body, "planet_type_id" => (int) $md->typeID, "shared" => false]);
+                echo "saved to Tsawind Templates: ", $name, PHP_EOL;
+            }
+        ' 2>&1 | cut -c1-400
+        ;;
     update-gate)
         # Only fetches the newest scripts (this file included): no build, nothing restarts.
         cd "$REPO" && git pull --ff-only && git log --oneline -1
