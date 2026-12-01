@@ -1,4 +1,4 @@
-import { decideReturnHole, distanceFromScanRow, orderOpenConnections, parseScanDistance } from '@/lib/returnHole';
+import { decideReturnHole, distanceFromScanRow, hasNamedSignatureIn, orderOpenConnections, parseScanDistance } from '@/lib/returnHole';
 import { describe, expect, it } from 'vitest';
 
 describe('parseScanDistance', () => {
@@ -84,5 +84,18 @@ describe('orderOpenConnections', () => {
         ];
         expect(orderOpenConnections(connections, 30).map((connection) => connection.id)).toEqual([3, 2, 1]);
         expect(orderOpenConnections(connections, null).map((connection) => connection.id)).toEqual([2, 1, 3]);
+    });
+});
+
+describe('hasNamedSignatureIn', () => {
+    it('counts a signature with an ID on this side only', () => {
+        expect(hasNamedSignatureIn({ signatures: [{ map_solarsystem_id: 7, signature_id: 'PAG-940' }] }, 7)).toBe(true);
+        expect(hasNamedSignatureIn({ signatures: [{ map_solarsystem_id: 8, signature_id: 'PAG-940' }] }, 7)).toBe(false);
+    });
+
+    it("doesn't count a row typed from the map (no ID yet), so the paste still asks", () => {
+        expect(hasNamedSignatureIn({ signatures: [{ map_solarsystem_id: 7, signature_id: null }] }, 7)).toBe(false);
+        expect(hasNamedSignatureIn({ signatures: [{ map_solarsystem_id: 7, signature_id: '' }] }, 7)).toBe(false);
+        expect(hasNamedSignatureIn({ signatures: null }, 7)).toBe(false);
     });
 });

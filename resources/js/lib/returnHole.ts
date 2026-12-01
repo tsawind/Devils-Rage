@@ -155,3 +155,15 @@ export type TReturnConnectionOption = {
     id: number;
     label: string;
 };
+
+/**
+ * 1 Dec (Tsa: "it didn't ask for the return hole, or link it for me"): whether a connection has
+ * its signature on this system's side. A row typed from the map (no ID yet) doesn't count: a
+ * paste still has to say which signature it is.
+ */
+export function hasNamedSignatureIn(
+    connection: { signatures?: { map_solarsystem_id: number; signature_id: string | null }[] | null },
+    mapSolarsystemId: number,
+): boolean {
+    return (connection.signatures ?? []).some((signature) => signature.map_solarsystem_id === mapSolarsystemId && Boolean(signature.signature_id));
+}

@@ -41,7 +41,7 @@ import { isWormholeSignature, planAliasesForSystem } from '@/lib/aliasPlan';
 import { armAsOptions, armedSummary, myArmedHole, pasteArmDecision, type TArmAsOption } from '@/lib/arming';
 import { formatBookmarkName, isFrigateOnly, visibleBookmarkName } from '@/lib/bookmark';
 import { chainAliases, combatColorHex, combatColorLabel } from '@/lib/combat';
-import { AUTO_LINK_WINDOW_MS, decideReturnHole, orderOpenConnections, type TReturnConnectionOption, type TReturnHoleOption, type TScanDistance } from '@/lib/returnHole';
+import { AUTO_LINK_WINDOW_MS, decideReturnHole, hasNamedSignatureIn, orderOpenConnections, type TReturnConnectionOption, type TReturnHoleOption, type TScanDistance } from '@/lib/returnHole';
 import type { TRawSignature } from '@/lib/SignatureParser';
 import { needsSideChainLetter, suggestSideChainLetter, takenLetters } from '@/lib/sideChain';
 import { aliasedSolarsystemLabel } from '@/lib/solarsystem';
@@ -444,23 +444,15 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
         }
     }
 
+    const namedHere = (connection: TProcessedConnection): boolean => hasNamedSignatureIn(connection, system.id);
+
     // Patch 13: the hole you came through already has its signature on this
     // side, so the way back is known: don't ask about other unlinked connections.
-    const return_known = Boolean(
-        jump &&
-            connections.value.some(
-                (connection) =>
-                    connection.target.solarsystem_id === jump.fromSolarsystemId &&
-                    (connection.signatures ?? []).some((signature) => signature.map_solarsystem_id === system.id),
-            ),
-    );
+    const return_known = Boolean(jump && connections.value.some((connection) => connection.target.solarsystem_id === jump.fromSolarsystemId && namedHere(connection)));
 
     // Patch 42g: the return hole is already linked: this paste copies its way back (the better one).
     if (return_known && jump && heldWayBack.value && !heldWayBack.value.alt) {
-        const known = connections.value.find(
-            (connection) =>
-                connection.target.solarsystem_id === jump.fromSolarsystemId && (connection.signatures ?? []).some((signature) => signature.map_solarsystem_id === system.id),
-        );
+        const known = connections.value.find((connection) => connection.target.solarsystem_id === jump.fromSolarsystemId && namedHere(connection));
         const returnSignature = known ? system.signatures.find((signature) => signature.map_connection_id === known.id) : undefined;
         if (known && returnSignature) copyKnownWayBack(returnSignature, known);
     }
@@ -469,7 +461,7 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
         (connection) =>
             connection.type !== 'stargate' &&
             !dismissed_connections.has(connection.id) &&
-            !(connection.signatures ?? []).some((signature) => signature.map_solarsystem_id === system.id),
+            !hasNamedSignatureIn(connection, system.id),
     );
 
     // Patch 13: in combat mode, once the way back is known, a paste arms your next hole.
@@ -635,6 +627,17 @@ function linkReturnHole(signature: TSignature, connection: TProcessedConnection,
     const system = props.map_solarsystem;
     if (!system) return;
 
+    // 1 Dec: the hole was typed from the map (a row without an ID): the picked signature fills
+    // that row in, so there's no second row for the same hole.
+    const typedRow = system.signatures.find((row) => row.id !== signature.id && !row.signature_id && row.map_connection_id === connection.id);
+    if (typedRow) {
+        absorbSignature(typedRow.id, signature.id, () => {
+            toast.success(`${signature.signature_id} is your return hole`, { description: 'Filled in the hole typed from the map.' });
+            copyKnownWayBack(signature, connection);
+        });
+        return;
+    }
+
     const previousTypeId = signature.signature_type_id;
     // A hole not categorised yet becomes a wormhole when it is linked.
     const wormholeCategoryId = signatureCategories.find((category) => category.code === 'wormhole')?.id ?? null;
@@ -681,7 +684,7 @@ const auto_link_seconds = computed(() => {
         (connection) =>
             connection.type !== 'stargate' &&
             !dismissed_connections.has(connection.id) &&
-            !(connection.signatures ?? []).some((signature) => signature.map_solarsystem_id === system.id),
+            !hasNamedSignatureIn(connection, system.id),
     );
     if (!waiting) return 0;
 
