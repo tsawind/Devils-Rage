@@ -498,7 +498,7 @@ case "$ACTION" in
             $short = fn ($p) => substr((string) $p, -4);
             $used = [];
             foreach (DB::table("character_planets")->where("character_id", $cid)->get() as $pl) {
-                $pname = DB::table("mapDenormalize")->where("itemID", $pl->planet_id)->value("itemName") ?? $pl->planet_id;
+                $pname = DB::table("planets")->where("planet_id", $pl->planet_id)->value("name") ?? $pl->planet_id;
                 echo PHP_EOL, "=== ", $pname, " (", $pl->planet_type, ", CC level ", $pl->upgrade_level, ", pins ", $pl->num_pins, ")", PHP_EOL;
                 $pins = DB::table("character_planet_pins")->where("character_id", $cid)->where("planet_id", $pl->planet_id)->get();
                 foreach ($pins as $p) {
