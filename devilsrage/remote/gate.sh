@@ -472,6 +472,22 @@ case "$ACTION" in
         echo "== Busiest containers right now"
         docker stats --no-stream --format '{{.Name}}	{{.CPUPerc}}	{{.MemUsage}}' 2>/dev/null | sort -k2 -t$'\t' -rh | head -n 8
         ;;
+    seat-pi-who)
+        # 30 Nov: Tsa's characters for the PI groups: colonies, extractor expiry, PI skills
+        # (names, counts and skill levels only).
+        cd "$HOME/seat-docker"
+        docker compose exec -T front php artisan tinker --execute='
+            $tsa = DB::table("character_infos")->where("name", "Tsawind")->value("character_id");
+            $user = DB::table("refresh_tokens")->where("character_id", $tsa)->value("user_id");
+            $ids = DB::table("refresh_tokens")->where("user_id", $user)->whereNull("deleted_at")->pluck("character_id");
+            $skill = fn ($c, $s) => (int) DB::table("character_skills")->where("character_id", $c)->where("skill_id", $s)->value("trained_skill_level");
+            foreach (DB::table("character_infos")->whereIn("character_id", $ids)->orderBy("name")->get(["character_id", "name"]) as $c) {
+                $n = DB::table("character_planets")->where("character_id", $c->character_id)->count();
+                $exp = DB::table("character_planet_pins")->where("character_id", $c->character_id)->max("expiry_time");
+                echo $c->name, " | colonies ", $n, " | IC ", $skill($c->character_id, 2495), " | CCU ", $skill($c->character_id, 2505), " | Planetology ", $skill($c->character_id, 2406), " | AdvPlan ", $skill($c->character_id, 2403), " | RS ", $skill($c->character_id, 13279), " | last expiry ", $exp ?? "-", PHP_EOL;
+            }
+        ' 2>&1 | cut -c1-220
+        ;;
     update-gate)
         # Only fetches the newest scripts (this file included): no build, nothing restarts.
         cd "$REPO" && git pull --ff-only && git log --oneline -1
