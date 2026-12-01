@@ -164,21 +164,22 @@ class LauncherAccountsController extends Controller
                         $characterIds[] = (int) $link->id;
                     }
                 }
+                // 30 Nov (the PI groups were wiped): only ever adds. A group made in Your accounts
+                // the launcher doesn't have yet, or a member it hides (not in the launcher), stays.
                 foreach ($accounts as $account) {
                     foreach ($account->characters as $link) {
-                        in_array((int) $link->id, $characterIds, true) ? $link->launchGroups()->syncWithoutDetaching([$model->id]) : $link->launchGroups()->detach($model->id);
+                        if (in_array((int) $link->id, $characterIds, true)) {
+                            $link->launchGroups()->syncWithoutDetaching([$model->id]);
+                        }
                     }
-                    in_array((int) $account->id, $accountIds, true) ? $account->loginGroups()->syncWithoutDetaching([$model->id]) : $account->loginGroups()->detach($model->id);
+                    if (in_array((int) $account->id, $accountIds, true)) {
+                        $account->loginGroups()->syncWithoutDetaching([$model->id]);
+                    }
                 }
                 $report['characters'] += count($characterIds);
                 $report['logins'] += count($accountIds);
             }
-            foreach ($own as $group) {
-                if (! in_array((int) $group->id, $kept, true)) {
-                    $group->delete();
-                    $report['removed']++;
-                }
-            }
+
         });
 
         return response()->json($report);
