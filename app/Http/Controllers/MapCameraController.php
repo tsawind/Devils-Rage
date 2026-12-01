@@ -471,7 +471,7 @@ final class MapCameraController extends Controller
                 $sig = $connection->signatures->firstWhere('map_solarsystem_id', $here->id);
                 $holes[] = ['pin' => 'c:'.$connection->id, 'label' => '→ '.($names[$other] ?? '?').($sig?->signature_id ? ' · '.mb_strtoupper(mb_substr((string) $sig->signature_id, 0, 3)) : '').($sig?->wormhole ? ' ('.$sig->wormhole->name.')' : '')];
             }
-            foreach (Signature::query()->where('map_solarsystem_id', $here->id)->whereNull('map_connection_id')->whereRelation('signatureCategory', 'code', \App\Enums\SignatureCategory::Wormhole)->with('wormhole:id,name')->get() as $signature) {
+            foreach (Signature::query()->where('map_solarsystem_id', $here->id)->whereNull('map_connection_id')->whereRelation('signatureCategory', 'code', \App\Enums\SignatureCategory::Wormhole)->with('wormhole:id,name,leads_to')->get() as $signature) {
                 $leads = $signature->wormhole?->leads_to;
                 $holes[] = ['pin' => 'h:'.$signature->id, 'label' => ($signature->alias ? $signature->alias.' · ' : '').mb_strtoupper(mb_substr((string) $signature->signature_id, 0, 3)).($signature->wormhole !== null ? ' ('.$signature->wormhole->name.($leads ? ' → '.mb_strtoupper((string) $leads) : '').')' : '').' · not jumped yet'];
             }

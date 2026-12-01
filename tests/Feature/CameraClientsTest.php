@@ -140,3 +140,21 @@ it('opens the watch list for a client whose character is not on the map', functi
         ->assertSuccessful()
         ->assertInertia(fn ($page) => $page->component('maps/CameraWatch')->where('client', 'Somebody')->where('system', null));
 });
+
+it('lists an unjumped hole with where it leads', function () {
+    $map = Map::factory()->create();
+    $user = clientPilot($map);
+    actingAs($user);
+    $daisy = App\Models\MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000005), 'alias' => 'Daisy']);
+    $character = $user->characters()->firstOrFail();
+    App\Models\CharacterStatus::query()->create(['character_id' => $character->id, 'solarsystem_id' => 31000005, 'is_online' => true]);
+    $v753 = makeWormhole('V753', 1_000_000_000, 'c6');
+    App\Models\Signature::factory()->create([
+        'map_solarsystem_id' => $daisy->id, 'map_connection_id' => null, 'signature_id' => 'ZKE-123', 'alias' => null, 'wormhole_id' => $v753->id,
+        'signature_category_id' => App\Models\SignatureCategory::query()->where('code', 'wormhole')->value('id'),
+    ]);
+
+    get(route('maps.cameras.watch', ['map' => $map, 'client' => $character->name]))
+        ->assertSuccessful()
+        ->assertInertia(fn ($page) => $page->component('maps/CameraWatch')->where('holes.0.label', 'ZKE (V753 → C6) · not jumped yet'));
+});
