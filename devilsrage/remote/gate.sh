@@ -497,12 +497,18 @@ case "$ACTION" in
             $tn = fn ($t) => DB::table("invTypes")->where("typeID", $t)->value("typeName") ?? "type $t";
             $short = fn ($p) => substr((string) $p, -4);
             $used = [];
+            $pick = function (array $names) { foreach ($names as $n) { if (Schema::hasTable($n)) { return $n; } } return null; };
+            $col = function ($row, array $names) { $r = (array) $row; foreach ($names as $n) { if (array_key_exists($n, $r)) { return $r[$n]; } } return null; };
+            $schT = $pick(["planetSchematics", "planet_schematics"]);
+            $mapT = $pick(["planetSchematicsTypeMap", "planet_schematics_type_maps", "planet_schematic_type_maps", "planet_schematics_type_map"]);
+            $schRow = fn ($s) => $schT ? DB::table($schT)->where(Schema::hasColumn($schT, "schematicID") ? "schematicID" : "schematic_id", $s)->first() : null;
+            $schName = fn ($s) => $col($schRow($s), ["schematicName", "schematic_name"]) ?? "schematic $s";
             foreach (DB::table("character_planets")->where("character_id", $cid)->get() as $pl) {
                 $pname = DB::table("planets")->where("planet_id", $pl->planet_id)->value("name") ?? $pl->planet_id;
                 echo PHP_EOL, "=== ", $pname, " (", $pl->planet_type, ", CC level ", $pl->upgrade_level, ", pins ", $pl->num_pins, ")", PHP_EOL;
                 $pins = DB::table("character_planet_pins")->where("character_id", $cid)->where("planet_id", $pl->planet_id)->get();
                 foreach ($pins as $p) {
-                    $sch = $p->schematic_id ? (DB::table("planetSchematics")->where("schematicID", $p->schematic_id)->value("schematicName") ?? $p->schematic_id) : "";
+                    $sch = $p->schematic_id ? $schName($p->schematic_id) : "";
                     if ($p->schematic_id) { $used[$p->schematic_id] = true; }
                     $c = DB::table("character_planet_contents")->where("character_id", $cid)->where("planet_id", $pl->planet_id)->where("pin_id", $p->pin_id)->get()->map(fn ($x) => $tn($x->type_id)." ".$x->amount)->implode(", ");
                     echo " pin ", $short($p->pin_id), " ", $tn($p->type_id), $sch ? " [".$sch."]" : "", $p->last_cycle_start ? " cycle ".$p->last_cycle_start : "", $c ? " holds: ".$c : "", PHP_EOL;
@@ -511,11 +517,11 @@ case "$ACTION" in
                     echo " route ", $short($r->source_pin_id), " -> ", $short($r->destination_pin_id), " : ", $tn($r->content_type_id), " x", $r->quantity, PHP_EOL;
                 }
             }
-            echo PHP_EOL, "=== Recipes", PHP_EOL;
+            echo PHP_EOL, "=== Recipes (tables ", $schT ?? "none", " / ", $mapT ?? "none", ")", PHP_EOL;
             foreach (array_keys($used) as $s) {
-                $sc = DB::table("planetSchematics")->where("schematicID", $s)->first();
-                $io = DB::table("planetSchematicsTypeMap")->where("schematicID", $s)->get()->map(fn ($x) => ($x->isInput ? "in " : "OUT ").$tn($x->typeID)." ".$x->quantity)->implode(", ");
-                echo " ", $sc->schematicName ?? $s, " (", $sc->cycleTime ?? "?", "s): ", $io, PHP_EOL;
+                $sc = $schRow($s);
+                $io = $mapT ? DB::table($mapT)->where(Schema::hasColumn($mapT, "schematicID") ? "schematicID" : "schematic_id", $s)->get()->map(fn ($x) => ($col($x, ["isInput", "is_input"]) ? "in " : "OUT ").$tn($col($x, ["typeID", "type_id"]))." ".$col($x, ["quantity"]))->implode(", ") : "(no recipe table)";
+                echo " ", $schName($s), " (", $col($sc, ["cycleTime", "cycle_time"]) ?? "?", "s): ", $io, PHP_EOL;
             }
         ' 2>&1 | cut -c1-260
         ;;
