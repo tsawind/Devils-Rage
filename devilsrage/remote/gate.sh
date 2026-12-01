@@ -488,6 +488,37 @@ case "$ACTION" in
             }
         ' 2>&1 | cut -c1-220
         ;;
+    seat-pi-routes)
+        # 30 Nov: one character's PI layout (default Tsawind): each colony's pins, factory
+        # schematics, storage contents and routes, plus the recipes in use. Names and numbers only.
+        cd "$HOME/seat-docker"
+        docker compose exec -T front php artisan tinker --execute='
+            $cid = DB::table("character_infos")->where("name", "Tsawind")->value("character_id");
+            $tn = fn ($t) => DB::table("invTypes")->where("typeID", $t)->value("typeName") ?? "type $t";
+            $short = fn ($p) => substr((string) $p, -4);
+            $used = [];
+            foreach (DB::table("character_planets")->where("character_id", $cid)->get() as $pl) {
+                $pname = DB::table("mapDenormalize")->where("itemID", $pl->planet_id)->value("itemName") ?? $pl->planet_id;
+                echo PHP_EOL, "=== ", $pname, " (", $pl->planet_type, ", CC level ", $pl->upgrade_level, ", pins ", $pl->num_pins, ")", PHP_EOL;
+                $pins = DB::table("character_planet_pins")->where("character_id", $cid)->where("planet_id", $pl->planet_id)->get();
+                foreach ($pins as $p) {
+                    $sch = $p->schematic_id ? (DB::table("planetSchematics")->where("schematicID", $p->schematic_id)->value("schematicName") ?? $p->schematic_id) : "";
+                    if ($p->schematic_id) { $used[$p->schematic_id] = true; }
+                    $c = DB::table("character_planet_contents")->where("character_id", $cid)->where("planet_id", $pl->planet_id)->where("pin_id", $p->pin_id)->get()->map(fn ($x) => $tn($x->type_id)." ".$x->amount)->implode(", ");
+                    echo " pin ", $short($p->pin_id), " ", $tn($p->type_id), $sch ? " [".$sch."]" : "", $p->last_cycle_start ? " cycle ".$p->last_cycle_start : "", $c ? " holds: ".$c : "", PHP_EOL;
+                }
+                foreach (DB::table("character_planet_routes")->where("character_id", $cid)->where("planet_id", $pl->planet_id)->get() as $r) {
+                    echo " route ", $short($r->source_pin_id), " -> ", $short($r->destination_pin_id), " : ", $tn($r->content_type_id), " x", $r->quantity, PHP_EOL;
+                }
+            }
+            echo PHP_EOL, "=== Recipes", PHP_EOL;
+            foreach (array_keys($used) as $s) {
+                $sc = DB::table("planetSchematics")->where("schematicID", $s)->first();
+                $io = DB::table("planetSchematicsTypeMap")->where("schematicID", $s)->get()->map(fn ($x) => ($x->isInput ? "in " : "OUT ").$tn($x->typeID)." ".$x->quantity)->implode(", ");
+                echo " ", $sc->schematicName ?? $s, " (", $sc->cycleTime ?? "?", "s): ", $io, PHP_EOL;
+            }
+        ' 2>&1 | cut -c1-260
+        ;;
     update-gate)
         # Only fetches the newest scripts (this file included): no build, nothing restarts.
         cd "$REPO" && git pull --ff-only && git log --oneline -1
