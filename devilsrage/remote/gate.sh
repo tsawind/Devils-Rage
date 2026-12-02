@@ -538,7 +538,10 @@ case "$ACTION" in
             $ox = $tid("Oxides"); $co = $tid("Coolant"); $mp = $tid("Mechanical Parts"); $ce = $tid("Consumer Electronics");
             $cond = $tid("Condensates"); $robo = $tid("Robotics"); $oma = $tid("Organic Mortar Applicators");
             echo "volumes m3: P2 ", $vol("Oxides"), " | Condensates ", $vol("Condensates"), " | Robotics ", $vol("Robotics"), " | OMA ", $vol("Organic Mortar Applicators"), " | Bacteria ", $vol("Bacteria"), PHP_EOL;
-            foreach (["J145735 V", "J145735 IX"] as $pname) {
+            // 1 Dec (Tsa): only V (IX was broken), pins + links + schematics, no routes: he adds the
+            // routes in game and saves it back. The older OMA templates go.
+            DevilsRage\Seat\Models\PiTemplate::query()->where("user_id", $owner)->where("name", "like", "P4 OMA%")->delete();
+            foreach (["J145735 V"] as $pname) {
                 $pid = DB::table("planets")->where("name", $pname)->value("planet_id");
                 $md = DB::table("mapDenormalize")->where("itemID", $pid)->first(["typeID", "radius"]);
                 $cp = DB::table("character_planets")->where("character_id", $cid)->where("planet_id", $pid)->first();
@@ -595,15 +598,15 @@ case "$ACTION" in
                 foreach ($roboF as $n => $f) { foreach ($pads as $pad) { $route($pad, $f, $mp, 10); $route($pad, $f, $ce, 10); } $route($f, $pads[$n % count($pads)], $robo, 3); }
                 foreach ($htF as $n => $f) { foreach ($pads as $pad) { $route($pad, $f, $cond, 6); $route($pad, $f, $robo, 6); } $route($f, $pads[$n % count($pads)], $oma, 1); }
                 $kindName = DB::table("invTypes")->where("typeID", $md->typeID)->value("typeName");
-                $tpl = ["CmdCtrLv" => (int) ($cp->upgrade_level ?? 5), "Cmt" => "DR OMA ".$pname." any P2 any pad", "Diam" => round(2 * $md->radius / 1000, 1), "L" => $L, "P" => $P, "Pln" => (int) $md->typeID, "R" => $R];
+                $tpl = ["CmdCtrLv" => (int) ($cp->upgrade_level ?? 5), "Cmt" => "DR OMA ".$pname." pins links", "Diam" => round(2 * $md->radius / 1000, 1), "L" => $L, "P" => $P, "Pln" => (int) $md->typeID, "R" => []];
                 $body = json_encode($tpl, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
                 echo PHP_EOL, "=== ", $pname, " (", $kindName, "): ", count($P), " pins, ", count($L), " links, ", count($R), " routes (", $p01, " P0/P1 kept), ", count($pads), " pads, ", count($condF), " Condensates + ", count($roboF), " Robotics + ", count($htF), " OMA plants", $bad ? ", ".$bad." routes with no link path!" : "", PHP_EOL;
                 $hops = []; foreach ($R as $r) { for ($j = 1; $j < count($r["P"]); $j++) { $e = min($r["P"][$j-1], $r["P"][$j])."-".max($r["P"][$j-1], $r["P"][$j]); $hops[$e] = ($hops[$e] ?? 0) + 1; } }
                 arsort($hops); echo "busiest links (routes over them): ", implode(", ", array_slice(array_map(fn ($k, $v) => $k.":".$v, array_keys($hops), $hops), 0, 8)), PHP_EOL;
                 $parsed = DevilsRage\Seat\Pi\PiTemplate::parse($body);
-                $name = mb_substr("P4 OMA · ".$pname." · any P2 in any pad", 0, 80);
+                $name = mb_substr("P4 OMA · ".$pname." · pins + links, no routes", 0, 80);
                 DevilsRage\Seat\Models\PiTemplate::query()->where("user_id", $owner)->where("name", $name)->delete();
-                DevilsRage\Seat\Models\PiTemplate::query()->updateOrCreate(["user_id" => $owner, "fingerprint" => DevilsRage\Seat\Pi\PiTemplate::fingerprint($parsed)], ["name" => $name, "note" => "Tsawind layout with new routes: put Oxides, Coolant, Mechanical Parts and Consumer Electronics in any of the 4 launchpads; every advanced factory pulls from all 4; Condensates, Robotics and OMA go one factory per pad. P0/P1 stay in the storage. Runs about 2 OMA an hour (half the plants), so keep room in the pads for the OMA.", "body" => $body, "planet_type_id" => (int) $md->typeID, "shared" => false]);
+                DevilsRage\Seat\Models\PiTemplate::query()->updateOrCreate(["user_id" => $owner, "fingerprint" => DevilsRage\Seat\Pi\PiTemplate::fingerprint($parsed)], ["name" => $name, "note" => "Tsawind J145735 V layout: pins, links and each factory schematic, no routes (add them in game, then save it back).", "body" => $body, "planet_type_id" => (int) $md->typeID, "shared" => false]);
                 echo "saved to Tsawind Templates: ", $name, PHP_EOL;
             }
         ' 2>&1 | cut -c1-400
