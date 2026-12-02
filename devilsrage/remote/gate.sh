@@ -544,9 +544,12 @@ case "$ACTION" in
                 $cp = DB::table("character_planets")->where("character_id", $cid)->where("planet_id", $pid)->first();
                 $pins = DB::table("character_planet_pins")->where("character_id", $cid)->where("planet_id", $pid)->orderBy("pin_id")->get();
                 $idx = []; $P = []; $kind = [];
-                foreach ($pins as $i => $p) {
-                    $idx[$p->pin_id] = $i + 1;
+                $n = 0;
+                foreach ($pins as $p) {
                     $name = (string) DB::table("invTypes")->where("typeID", $p->type_id)->value("typeName");
+                    if (str_contains($name, "Command Center")) { continue; }
+                    $i = $n++;
+                    $idx[$p->pin_id] = $i + 1;
                     $k = str_contains($name, "Launchpad") ? "pad" : (str_contains($name, "Storage") ? "store" : (str_contains($name, "Extractor") ? "ecu" : (str_contains($name, "High-Tech") ? "ht" : (str_contains($name, "Advanced") ? "adv" : (str_contains($name, "Basic") ? "basic" : "cc")))));
                     $kind[$i + 1] = $k;
                     $S = $p->schematic_id ? (int) $p->schematic_id : null;
