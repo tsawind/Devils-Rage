@@ -30,6 +30,9 @@ export function isRareType(type: TOrderType): boolean {
 export function quickKeyRank(key: string, type: TOrderType, staticNames: readonly string[]): number | null {
     const normalized = key.trim().toLowerCase();
     const k162 = type.signature.toUpperCase() === 'K162';
+    // 6 Dec (Tsa: from home, "H" should put H296 at the top): this system's own static whose name
+    // starts with the key comes before everything that merely leads to that class.
+    if (!k162 && staticNames.includes(type.signature.toUpperCase()) && type.signature.toUpperCase().startsWith(normalized.toUpperCase())) return -1;
     if (normalized === 'f') {
         if (k162) return isK162Frigate(type) ? 0 : null;
         return matchesQuickKey('f', type) ? 3 : null;

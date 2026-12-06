@@ -227,6 +227,18 @@ describe('patch 20: the Type list order', () => {
         expect(ranked).toEqual([3, 4, 1, 5]);
     });
 
+    it('"h" from home puts the static whose name starts with H first (6 Dec)', () => {
+        const withHighsec = [...types, { id: 7, signature: 'D845', target_class: 'h', extra: null }, { id: 8, signature: 'K162', target_class: 'h', extra: null }];
+        const ranked = withHighsec
+            .map((type) => ({ type, rank: quickKeyRank('h', type, ['H296', 'X877']) }))
+            .filter((entry) => entry.rank !== null)
+            .sort((a, b) => (a.rank as number) - (b.rank as number))
+            .map((entry) => entry.type.id);
+        expect(ranked[0]).toBe(5);
+        expect(ranked).toContain(7);
+        expect(ranked).not.toContain(1);
+    });
+
     it('keeps everything else below the matches', () => {
         const sections = typeSections({
             here: types,
