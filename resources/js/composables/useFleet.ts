@@ -73,7 +73,9 @@ async function refresh(mapSlug: string): Promise<void> {
     try {
         const response = await fetch(FleetController.show(mapSlug).url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
         if (!response.ok) {
-            state.value = { status: 'error', message: response.status === 429 ? 'Asked EVE too often, wait a moment.' : 'The mapper could not read the fleet.' };
+            // 6 Dec: a busy moment keeps the fleet you already see; the next look tries again.
+            if (response.status === 429 && state.value.status === 'ok') return;
+            state.value = { status: 'error', message: response.status === 429 ? 'Asked too often, trying again in a moment.' : 'The mapper could not read the fleet.' };
             return;
         }
         const body = (await response.json()) as TFleetState;

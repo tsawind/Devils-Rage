@@ -275,7 +275,7 @@ Route::middleware('auth')->group(function () {
     Route::put('maps/{map}/layout', [MapLayoutController::class, 'update'])->name('maps.layout.update');
 
     // Patch 37: the fleet you're in (read with the boss's token) and jump-in plans for the search.
-    Route::get('maps/{map}/fleet', [FleetController::class, 'show'])->middleware('throttle:30,1')->name('maps.fleet.show');
+    Route::get('maps/{map}/fleet', [FleetController::class, 'show'])->middleware('throttle:120,1')->name('maps.fleet.show');
     // Patch 67: fleet layouts, built and invited in one go by the fleet boss.
     Route::get('fleets', [FleetLayoutController::class, 'index'])->name('fleets.index');
     Route::post('fleet-layouts', [FleetLayoutController::class, 'store'])->name('fleet-layouts.store');

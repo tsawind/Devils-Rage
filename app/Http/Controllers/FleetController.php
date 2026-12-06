@@ -38,32 +38,44 @@ final class FleetController extends Controller
     {
         Gate::authorize('view', $map);
 
+        // 6 Dec (Tsa: the fleet panel said "too many requests"): every open mapper window (the app,
+        // its pop-outs, a browser tab) reads the fleet every 30 s; one answer per person serves them
+        // all for 15 s, so EVE is asked once and the limit isn't reached.
+        /** @var array<string, mixed> $payload */
+        $payload = Cache::remember(sprintf('fleet-view:%d', $user->id), now()->addSeconds(15), fn (): array => $this->view($user, $esi));
+
+        return response()->json($payload);
+    }
+
+    /** @return array<string, mixed> */
+    private function view(User $user, Esi $esi): array
+    {
         $info = $this->fleetInfo($user, $esi);
         if ($info === null) {
-            return response()->json(['status' => 'no_fleet', 'message' => 'None of your characters is in a fleet (or none has the Read fleet permission).']);
+            return ['status' => 'no_fleet', 'message' => 'None of your characters is in a fleet (or none has the Read fleet permission).'];
         }
 
         $boss = Character::query()->whereKey($info->fleet_boss_id)->first();
         if (! $boss instanceof Character || ! $boss->getEsiTokenWithScope(EsiScope::ReadFleet) instanceof EsiToken) {
-            return response()->json([
+            return [
                 'status' => 'boss_missing',
                 'fleet_id' => $info->fleet_id,
                 'message' => sprintf('EVE only lets the fleet boss read the members: %s needs to be in the mapper with the Read fleet permission.', $this->names([$info->fleet_boss_id])[$info->fleet_boss_id] ?? 'the boss'),
-            ]);
+            ];
         }
 
         /** @var array{members: list<array<string, mixed>>, updated_at: string}|null $cached */
         $cached = Cache::remember(sprintf('fleet:%d', $info->fleet_id), now()->addSeconds(20), fn (): ?array => $this->members($boss, $info->fleet_id, $esi));
         if ($cached === null) {
-            return response()->json(['status' => 'error', 'message' => 'EVE did not answer for the fleet members. Try again in a moment.']);
+            return ['status' => 'error', 'message' => 'EVE did not answer for the fleet members. Try again in a moment.'];
         }
 
-        return response()->json([
+        return [
             'status' => 'ok',
             'fleet_id' => $info->fleet_id,
             'boss' => $boss->name,
             ...$cached,
-        ]);
+        ];
     }
 
     private function fleetInfo(User $user, Esi $esi): ?FleetInfo
