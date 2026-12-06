@@ -48,6 +48,11 @@ class LaunchGroupsController extends Controller
         $groups = LaunchGroup::forUser((int) $user->id);
         // 30 Nov: docked or in space, so the app warns before logging in a character in space.
         $where = app(\DevilsRage\Seat\Services\Whereabouts::class)->of(array_map('intval', $names->keys()->all()));
+        // 6 Dec: when each character last logged in (ESI), so a login screen's preview can say who
+        // Enter picks at character select, even when that login happened on another PC.
+        $lastLogins = \Illuminate\Support\Facades\Schema::hasTable('character_onlines')
+            ? \Illuminate\Support\Facades\DB::table('character_onlines')->whereIn('character_id', $names->keys()->all())->pluck('last_login', 'character_id')
+            : collect();
         // 28 Nov: login-screen members, by group (only this member's accounts).
         $logins = [];
         foreach ($accounts as $account) {
@@ -64,7 +69,7 @@ class LaunchGroupsController extends Controller
                 $name = (string) ($names[$link->character_id] ?? $link->displayName());
                 // 20 Nov: its access level, for the Spy / Ally / Public marks on the app's previews and bars.
                 $spot = $where[(int) $link->character_id] ?? null;
-                $chars[] = ['id' => (int) $link->character_id, 'name' => $name, 'level' => $link->accessLevel(), 'docked' => $spot['docked'] ?? null, 'system' => $spot['system'] ?? null];
+                $chars[] = ['id' => (int) $link->character_id, 'name' => $name, 'level' => $link->accessLevel(), 'docked' => $spot['docked'] ?? null, 'system' => $spot['system'] ?? null, 'last_login' => ($at = $lastLogins[$link->character_id] ?? null) ? strtotime((string) $at) : null];
                 foreach ($link->launchGroups as $group) {
                     $members[$group->id][] = ['name' => $name, 'account' => $account->nickname, 'character_id' => (int) $link->character_id];
                 }
