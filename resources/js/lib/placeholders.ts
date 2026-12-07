@@ -1,6 +1,6 @@
 import { isWormholeClass } from '@/const/solarsystemClasses';
 import { displayAlias, orderStatics, planSignatureAliases, staticIndexOf, staticSlotAlias, staticSlotAliasAt, suggestAlias, type TAliasScheme } from '@/lib/alias';
-import { spawnFlag } from '@/lib/chainNumbering';
+import { connectionFlag } from '@/lib/chainNumbering';
 import { chainAliases } from '@/lib/combat';
 import { countsUp } from '@/lib/numberingHubs';
 import { specialClassWord } from '@/lib/specialSystems';
@@ -157,7 +157,7 @@ export function buildPlaceholders(
             // system's statics is wandering too.
             const marker = (typeName ?? '').toUpperCase().startsWith('K162')
                 ? 'k'
-                : spawnFlag({ is_static: hole.is_static, is_wandering: hole.is_wandering, wormholeName: typeName, staticNames: system.solarsystem?.statics?.map((s) => s.name) ?? null });
+                : connectionFlag({ is_static: hole.is_static, is_wandering: hole.is_wandering, wormholeName: typeName, staticNames: system.solarsystem?.statics?.map((s) => s.name) ?? null });
             result.push({
                 nodeId: placeholderNodeId(hole.id),
                 signatureId: hole.id,
