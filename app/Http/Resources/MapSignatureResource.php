@@ -28,6 +28,7 @@ final class MapSignatureResource extends JsonResource
             ...$this->resource->armedPayload(),
             'is_static' => (bool) $this->is_static,
             'is_wandering' => (bool) $this->is_wandering,
+            'scan_level' => $this->scan_level,
             'map_solarsystem_id' => $this->map_solarsystem_id,
             'target_class' => $this->signatureType?->target_class,
             'extra' => $this->signatureType?->extra,

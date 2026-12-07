@@ -19,11 +19,18 @@ export function isK162(wormholeName: string | null | undefined): boolean {
     return (wormholeName ?? '').trim().toUpperCase() === 'K162';
 }
 
-/** The suffix for `{class}`: a K162 is always "k"; otherwise static "s", wandering "w", or nothing. */
-export function connectionFlag(flags: TChainFlags): TConnectionFlag {
+/**
+ * The suffix for `{class}`: a K162 is always "k"; otherwise static "s", wandering "w", or nothing.
+ * 7 Dec (Tsa: "C6s, C6k, C6w for everything we know"): with the system's statics, a type that
+ * isn't one of them is "w" too.
+ */
+export function connectionFlag(flags: TChainFlags & { staticNames?: readonly string[] | null }): TConnectionFlag {
     if (isK162(flags.wormholeName)) return 'k';
     if (flags.is_static) return 's';
     if (flags.is_wandering) return 'w';
+    const name = (flags.wormholeName ?? '').trim().toUpperCase();
+    const statics = (flags.staticNames ?? []).map((staticName) => staticName.trim().toUpperCase());
+    if (name && statics.length && !statics.includes(name)) return 'w';
     return '';
 }
 

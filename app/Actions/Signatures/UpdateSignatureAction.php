@@ -32,6 +32,7 @@ final readonly class UpdateSignatureAction
         private FillFarSideK162Action $fillFarSideK162Action,
         private BroadcastMapConnectionAction $broadcastMapConnectionAction,
         private InferMassStatusFromJumpsAction $inferMassStatusFromJumpsAction,
+        private InferSpawnFromScanLevelAction $inferSpawnFromScanLevelAction,
     ) {}
 
     /**
@@ -63,6 +64,11 @@ final readonly class UpdateSignatureAction
             // Patch 33: a newly known type can turn the logged jumps into a status.
             if (! $data->signature_type_id instanceof Optional && $signature->mapConnection !== null) {
                 $this->inferMassStatusFromJumpsAction->handle($signature->mapConnection);
+            }
+
+            // 7 Dec: a scanning level (or a type, or a static mark) can tell a wandering hole.
+            if (! $data->scan_level instanceof Optional || ! $data->signature_type_id instanceof Optional || ! $data->is_static instanceof Optional) {
+                $this->inferSpawnFromScanLevelAction->handle($signature->refresh());
             }
 
             // Linking a hole to a connection, or typing it, may reveal the far side as a K162.

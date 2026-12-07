@@ -198,6 +198,7 @@ final class MapSolarsystem extends Model
                 'alias' => $signature->alias,
                 'is_static' => (bool) $signature->is_static,
                 'is_wandering' => (bool) $signature->is_wandering,
+                'scan_level' => $signature->scan_level,
                 'target_class' => $signature->signatureType?->target_class?->value,
                 'wormhole' => $signature->wormhole?->name,
                 // Patch 20: the exact type (grouped K162s such as "K162 - C4/5", or "K162 - Frigate").

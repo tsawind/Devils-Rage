@@ -137,6 +137,8 @@ export type TPendingHole = {
     alias: string | null;
     is_static: boolean;
     is_wandering: boolean;
+    /** 7 Dec: scanning difficulty level (1-5), seen while scanning it. */
+    scan_level?: number | null;
     target_class: TStringedSolarsystemClass | null;
     wormhole: string | null;
     /** Patch 20: the exact signature type (grouped K162s, K162 frigate). */

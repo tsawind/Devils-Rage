@@ -480,7 +480,12 @@ export function buildSignatureBookmark(params: {
         massStatus: signature.mass_status,
         lifetime: signature.lifetime,
         wormholeCode: signature.wormhole?.name,
-        classSuffix: connectionFlag({ is_static: signature.is_static, is_wandering: signature.is_wandering, wormholeName: signature.wormhole?.name }),
+        classSuffix: connectionFlag({
+            is_static: signature.is_static,
+            is_wandering: signature.is_wandering,
+            wormholeName: signature.wormhole?.name,
+            staticNames: currentSystem.statics?.map((s) => s.name) ?? null,
+        }),
         frigate: isFrigateOnly({ wormholeName: signature.wormhole?.name, shipSize: signature.ship_size, typeExtra: signature.signature_type?.extra }),
         classRange: k162RangeLabel(
             signature.signature_type ? { id: 0, signature: signature.signature_type.signature ?? signature.wormhole?.name ?? null, extra: signature.signature_type.extra, target_class: signature.signature_type.target_class } : null,

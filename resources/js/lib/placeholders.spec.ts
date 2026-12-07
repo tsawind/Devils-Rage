@@ -213,3 +213,19 @@ describe('patch 15: folding unjumped holes in rage lanes', () => {
         expect(foldLaneHoles(all, () => false, new Set(), 40, busy).folded.size).toBe(0);
     });
 });
+
+describe('7 Dec: s / k / w on every hole we know', () => {
+    it('marks a type that is not one of the system statics as wandering', () => {
+        const systems: Parameters<typeof buildPlaceholders>[0] = [
+            { id: 1, alias: 'Daisy', solarsystem: { class: '5', statics: [{ name: 'V753', leads_to: 'c6' }] }, pending_holes: [
+                { id: 50, signature_id: 'KXR-123', alias: null, is_static: false, target_class: '3', wormhole: 'X877' },
+                { id: 51, signature_id: 'DTG-980', alias: null, is_static: false, is_wandering: true, target_class: '6', wormhole: 'V753' },
+                { id: 52, signature_id: 'VPQ-053', alias: null, is_static: false, target_class: '6', wormhole: 'V753' },
+            ] },
+        ];
+        const details = buildPlaceholders(systems, FORMATS).map((placeholder) => placeholder.detail);
+        expect(details).toContain('KXR · C3w');
+        expect(details).toContain('DTG · C6w');
+        expect(details).toContain('VPQ · C6');
+    });
+});

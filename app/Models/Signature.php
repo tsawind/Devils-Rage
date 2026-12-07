@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property bool $armed_claimed_alias Arming gave the hole its number (disarming frees it)
  * @property bool $is_static
  * @property bool $is_wandering
+ * @property int|null $scan_level Scanning difficulty Level 1-5 (the probe scanner's map shows it while scanning)
  * @property int $map_solarsystem_id
  * @property int|null $map_connection_id
  * @property int|null $wormhole_id
@@ -82,6 +83,7 @@ final class Signature extends Model
         'imminent_since' => 'immutable_datetime',
         'is_static' => 'boolean',
         'is_wandering' => 'boolean',
+        'scan_level' => 'integer',
         'armed_at' => 'immutable_datetime',
         'armed_claimed_alias' => 'boolean',
     ];

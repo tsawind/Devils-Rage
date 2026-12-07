@@ -1,6 +1,6 @@
 import { isWormholeClass } from '@/const/solarsystemClasses';
 import { displayAlias, orderStatics, planSignatureAliases, staticIndexOf, staticSlotAlias, staticSlotAliasAt, suggestAlias, type TAliasScheme } from '@/lib/alias';
-import { connectionFlag } from '@/lib/chainNumbering';
+import { spawnFlag } from '@/lib/chainNumbering';
 import { chainAliases } from '@/lib/combat';
 import { countsUp } from '@/lib/numberingHubs';
 import { specialClassWord } from '@/lib/specialSystems';
@@ -25,6 +25,8 @@ type TPlaceholderHole = {
     alias: string | null;
     is_static: boolean;
     is_wandering?: boolean;
+    /** 7 Dec: scanning difficulty level (1-5). */
+    scan_level?: number | null;
     target_class: TStringedSolarsystemClass | null;
     wormhole: string | null;
     /** Patch 20: the exact type (grouped K162s, K162 frigate). */
@@ -151,7 +153,11 @@ export function buildPlaceholders(
             const destination = k162RangeLabel(type) ?? holeDestination(hole.target_class);
             // Patch 37: s / w / k on the dotted box too (as on its bookmark).
             const typeName = hole.wormhole ?? type?.name ?? null;
-            const marker = (typeName ?? '').toUpperCase().startsWith('K162') ? 'k' : connectionFlag({ is_static: hole.is_static, is_wandering: hole.is_wandering, wormholeName: typeName });
+            // 7 Dec (Tsa: "C6s, C6k, C6w for everything we know"): a type that isn't one of the
+            // system's statics is wandering too.
+            const marker = (typeName ?? '').toUpperCase().startsWith('K162')
+                ? 'k'
+                : spawnFlag({ is_static: hole.is_static, is_wandering: hole.is_wandering, wormholeName: typeName, staticNames: system.solarsystem?.statics?.map((s) => s.name) ?? null });
             result.push({
                 nodeId: placeholderNodeId(hole.id),
                 signatureId: hole.id,

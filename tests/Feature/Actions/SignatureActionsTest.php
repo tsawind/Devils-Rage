@@ -239,3 +239,76 @@ it('patch 27: a system with one static still allows only one hole marked static'
     expect(fn () => app(UpdateSignatureAction::class)->handle($second, SignatureData::from(['is_static' => true])))
         ->toThrow(ValidationException::class);
 });
+
+function v753StaticIn(int ...$solarsystemIds): Wormhole
+{
+    $v753 = Wormhole::create(['name' => 'V753', 'total_mass' => 3_300_000_000, 'maximum_jump_mass' => 2_000_000_000, 'maximum_lifetime' => 86_400, 'leads_to' => 'c6']);
+    foreach ($solarsystemIds as $id) {
+        WormholeSystem::query()->create(['id' => $id]);
+        WormholeStatic::query()->create(['wormhole_system_id' => $id, 'wormhole_id' => $v753->id]);
+    }
+
+    return $v753;
+}
+
+it('7 Dec: a hole of the static type at another scanning level than the static is wandering', function () {
+    $map = Map::factory()->create();
+    $system = placeMapSolarsystem($map, 31000903);
+    $v753 = v753StaticIn(31000903);
+    $system->signatures()->create(['signature_id' => 'VPQ-053', 'wormhole_id' => $v753->id, 'is_static' => true, 'scan_level' => 1]);
+    $other = $system->signatures()->create(['signature_id' => 'DTG-980', 'wormhole_id' => $v753->id]);
+
+    app(UpdateSignatureAction::class)->handle($other, SignatureData::from(['scan_level' => 2]));
+
+    expect($other->fresh()->is_wandering)->toBeTrue()
+        ->and($other->fresh()->scan_level)->toBe(2);
+});
+
+it('7 Dec: a hole at the static level is not marked wandering', function () {
+    $map = Map::factory()->create();
+    $system = placeMapSolarsystem($map, 31000904);
+    $v753 = v753StaticIn(31000904);
+    $system->signatures()->create(['signature_id' => 'VPQ-053', 'wormhole_id' => $v753->id, 'is_static' => true, 'scan_level' => 1]);
+    $other = $system->signatures()->create(['signature_id' => 'DTG-980', 'wormhole_id' => $v753->id]);
+
+    app(UpdateSignatureAction::class)->handle($other, SignatureData::from(['scan_level' => 1]));
+
+    expect($other->fresh()->is_wandering)->toBeFalse();
+});
+
+it('7 Dec: the static level is learned from the same type marked static in other systems', function () {
+    $map = Map::factory()->create();
+    $elsewhere = placeMapSolarsystem($map, 31000905);
+    $here = placeMapSolarsystem($map, 31000906, 300, 300);
+    $v753 = v753StaticIn(31000905, 31000906);
+    $elsewhere->signatures()->create(['signature_id' => 'AAA-111', 'wormhole_id' => $v753->id, 'is_static' => true, 'scan_level' => 1]);
+    $hole = $here->signatures()->create(['signature_id' => 'DTG-980', 'wormhole_id' => $v753->id]);
+
+    app(UpdateSignatureAction::class)->handle($hole, SignatureData::from(['scan_level' => 2]));
+
+    expect($hole->fresh()->is_wandering)->toBeTrue();
+});
+
+it('7 Dec: marking the static settles a same-type hole already given another level', function () {
+    $map = Map::factory()->create();
+    $system = placeMapSolarsystem($map, 31000907);
+    $v753 = v753StaticIn(31000907);
+    $static = $system->signatures()->create(['signature_id' => 'VPQ-053', 'wormhole_id' => $v753->id, 'scan_level' => 1]);
+    $other = $system->signatures()->create(['signature_id' => 'DTG-980', 'wormhole_id' => $v753->id, 'scan_level' => 2]);
+
+    app(UpdateSignatureAction::class)->handle($static, SignatureData::from(['is_static' => true]));
+
+    expect($other->fresh()->is_wandering)->toBeTrue()
+        ->and($static->fresh()->is_wandering)->toBeFalse();
+});
+
+it('7 Dec: nothing is guessed without a known static level', function () {
+    $map = Map::factory()->create();
+    $system = placeMapSolarsystem($map, 31000908);
+    $v753 = v753StaticIn(31000908);
+    $hole = $system->signatures()->create(['signature_id' => 'DTG-980', 'wormhole_id' => $v753->id]);
+
+    app(UpdateSignatureAction::class)->handle($hole, SignatureData::from(['scan_level' => 2]));
+
+    expect($hole->fresh()->is_wandering)->toBeFalse();
+});

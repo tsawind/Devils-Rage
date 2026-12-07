@@ -17,7 +17,7 @@ import { signatureToast as toast } from '@/lib/signatureToast';
  */
 
 /** The fields an undo can put back. */
-const TRACKED = ['signature_category_id', 'signature_type_id', 'mass_status', 'lifetime', 'is_static', 'is_wandering', 'alias'] as const;
+const TRACKED = ['signature_category_id', 'signature_type_id', 'mass_status', 'lifetime', 'is_static', 'is_wandering', 'scan_level', 'alias'] as const;
 type TTracked = (typeof TRACKED)[number];
 type TValues = Partial<Record<TTracked, FormDataConvertible>>;
 

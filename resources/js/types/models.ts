@@ -190,6 +190,8 @@ export type TSignature = {
     is_static?: boolean;
     /** Marked as a wandering hole (another hole of a static's type). */
     is_wandering?: boolean;
+    /** 7 Dec: its scanning difficulty level (1-5), as seen while scanning it. */
+    scan_level?: number | null;
     signature_type_id: number | null;
     signature_category_id: number | null;
     raw_type_name: string | null;

@@ -38,7 +38,7 @@ import type { TSignature } from '@/types/models';
 import { formatDateToISO } from '@/lib/utils';
 import { UTCDate } from '@date-fns/utc';
 import { router } from '@inertiajs/vue3';
-import { Check, ClipboardCopy, Crosshair, Megaphone, Eye, Fan, Hourglass, ListTree, Scale, Star, Trash2 } from 'lucide-vue-next';
+import { Check, ClipboardCopy, Crosshair, Megaphone, Eye, Fan, Gauge, Hourglass, ListTree, Scale, Star, Trash2 } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import { signatureToast as toast } from '@/lib/signatureToast';
 
@@ -107,6 +107,20 @@ function askStatic(candidate: { name: string; leadsTo: string }): void {
 function notStatic(): void {
     updateSignature({ id: placeholder.signatureId } as TSignature, { is_static: false });
     toast.success('No longer marked as the static');
+}
+
+// 7 Dec (Tsa: "the wandering option was in the signature area but not on the right click menu").
+const isK162Hole = computed(() => (hole.value?.wormhole ?? '').toUpperCase().startsWith('K162'));
+function toggleWandering(): void {
+    const on = !hole.value?.is_wandering;
+    updateSignature({ id: placeholder.signatureId } as TSignature, { is_wandering: on, ...(on ? { is_static: false } : {}) });
+}
+
+// 7 Dec (Tsa: "Scanning difficulty: Level II" told DTG wasn't Daisy's Level I static).
+const levelNames = ['I', 'II', 'III', 'IV', 'V'] as const;
+const levelLabel = computed(() => (hole.value?.scan_level ? `Level ${levelNames[hole.value.scan_level - 1]}` : 'Unknown'));
+function setLevel(level: number | null): void {
+    updateSignature({ id: placeholder.signatureId } as TSignature, { scan_level: level });
 }
 
 // ---- Arming ------------------------------------------------------------------
@@ -401,6 +415,28 @@ function removeSignature(): void {
                     <span class="ml-auto pl-3 font-mono text-xs text-green-400">{{ candidate.name }}</span>
                 </ContextMenuItem>
             </template>
+            <ContextMenuItem v-if="!isK162Hole" @select="toggleWandering">
+                <span class="inline-flex size-4 items-center justify-center font-mono text-xs font-bold">W</span>
+                Wandering
+                <Check v-if="hole.is_wandering" class="ml-auto size-3.5" />
+            </ContextMenuItem>
+            <ContextMenuSub>
+                <ContextMenuSubTrigger>
+                    <Gauge class="size-4" />
+                    Scan level
+                    <span class="ml-auto pl-3 text-xs text-muted-foreground">{{ levelLabel }}</span>
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent class="w-52">
+                    <ContextMenuItem v-for="(name, index) in levelNames" :key="name" class="text-xs" @select="setLevel(index + 1)">
+                        Level {{ name }}
+                        <Check v-if="hole.scan_level === index + 1" class="ml-auto size-3.5" />
+                    </ContextMenuItem>
+                    <ContextMenuItem class="text-xs text-muted-foreground" @select="setLevel(null)">Not known</ContextMenuItem>
+                    <div class="px-2 py-1.5 text-[11px] leading-snug text-muted-foreground">
+                        "Scanning difficulty: Level …" on the probe scanner map, while it's being scanned. A static's type at another level than the static is wandering.
+                    </div>
+                </ContextMenuSubContent>
+            </ContextMenuSub>
         </template>
         <ContextMenuItem :disabled="!bookmark" @select="copyBookmark">
             <ClipboardCopy class="size-4" />

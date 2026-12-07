@@ -8,6 +8,10 @@ describe('connectionFlag', () => {
         expect(connectionFlag({ wormholeName: 'V753', is_static: true })).toBe('s');
         expect(connectionFlag({ wormholeName: 'V753', is_wandering: true })).toBe('w');
         expect(connectionFlag({ wormholeName: 'C248' })).toBe('');
+        // 7 Dec: with the system's statics, another type is wandering.
+        expect(connectionFlag({ wormholeName: 'X877', staticNames: ['V753'] })).toBe('w');
+        expect(connectionFlag({ wormholeName: 'V753', staticNames: ['V753'] })).toBe('');
+        expect(connectionFlag({ wormholeName: 'K162', staticNames: ['V753'] })).toBe('k');
     });
 });
 

@@ -217,7 +217,9 @@ function handleChange(data: Record<string, FormDataConvertible>) {
                   ? 'life'
                   : 'is_static' in data || 'is_wandering' in data
                     ? 'static / wandering'
-                    : 'number';
+                    : 'scan_level' in data
+                      ? 'scan level'
+                      : 'number';
     recordSignatureEdit(signature, data, label);
     updateSignature(signature, data);
 }
@@ -1203,6 +1205,23 @@ function copyBookmark() {
                             Set number…
                             <span class="ml-auto font-mono text-muted-foreground">{{ signature.alias ?? planned_alias ?? '' }}</span>
                         </DropdownMenuItem>
+                        <!-- 7 Dec (Tsa): "Scanning difficulty: Level …" seen while scanning it -->
+                        <div
+                            class="flex items-center gap-1 px-2 py-1 text-xs"
+                            title="Scanning difficulty Level, from the probe scanner map while it's being scanned. A static's type at another level than the static gets marked wandering."
+                        >
+                            <span class="mr-1 text-muted-foreground">Level</span>
+                            <button
+                                v-for="(name, index) in ['I', 'II', 'III', 'IV', 'V']"
+                                :key="name"
+                                type="button"
+                                class="rounded border px-1.5 font-mono text-[11px]"
+                                :class="signature.scan_level === index + 1 ? 'border-primary text-primary' : 'border-border text-muted-foreground hover:text-foreground'"
+                                @click="handleChange({ scan_level: signature.scan_level === index + 1 ? null : index + 1 })"
+                            >
+                                {{ name }}
+                            </button>
+                        </div>
 
                         <DropdownMenuSeparator />
 
