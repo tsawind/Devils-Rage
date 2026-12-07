@@ -611,6 +611,44 @@ case "$ACTION" in
             }
         ' 2>&1 | cut -c1-400
         ;;
+    disk-usage)
+        # 7 Dec (Tsa: "do we have some junk that we should clean up?"): where the disk went.
+        # Sizes and folder names only (public log); changes nothing.
+        echo "== Disk"
+        df -h / | tail -1
+        echo "== Docker (images, containers, volumes, build cache)"
+        docker system df 2>/dev/null || true
+        echo "== Images not used by any container (disk-cleanup removes these)"
+        used=$(docker ps -a --format '{{.Image}}' | sort -u)
+        docker images --format '{{.Repository}}:{{.Tag}}	{{.Size}}	{{.CreatedSince}}' | while IFS=$'\t' read -r image size age; do
+            printf '%s\n' "$used" | grep -qxF "$image" || echo "$image  $size  ($age)"
+        done | head -n 30
+        echo "== Dangling images: $(docker images -qf dangling=true | wc -l)"
+        echo "== Biggest folders in the home folder"
+        du -xsh "$HOME"/* "$HOME"/.[!.]* 2>/dev/null | sort -rh | head -n 12
+        echo "== Backups"
+        echo "nightly: $(ls "$HOME/backups/nightly" 2>/dev/null | wc -l) files, $(du -sh "$HOME/backups/nightly" 2>/dev/null | cut -f1)"
+        echo "== App logs"
+        cd "$STACK"
+        echo "mapper: $("${C[@]}" exec -T app sh -c 'du -sh storage/logs 2>/dev/null | cut -f1; ls storage/logs | wc -l' 2>/dev/null | paste -sd' ' -) (size, files)"
+        echo "SeAT:   $(cd "$HOME/seat-docker" && docker compose exec -T front sh -c 'du -sh storage/logs 2>/dev/null | cut -f1; ls storage/logs | wc -l' 2>/dev/null | paste -sd' ' -) (size, files)"
+        ;;
+    disk-cleanup)
+        # 7 Dec: safe clean-up only. Never touches databases (volumes), backups or running
+        # containers' images: images no container uses, the build cache, app logs over 14 days.
+        before=$(df --output=avail -BM / | tail -1 | tr -dc '0-9')
+        echo "== Images no container uses"
+        docker image prune -af 2>&1 | tail -n 1
+        echo "== Build cache"
+        docker builder prune -af 2>&1 | tail -n 1
+        echo "== App logs older than 14 days"
+        cd "$STACK"
+        "${C[@]}" exec -T app sh -c 'find storage/logs -name "*.log" -mtime +14 -print -delete | wc -l' 2>/dev/null | sed 's/^/mapper: removed /' || true
+        (cd "$HOME/seat-docker" && docker compose exec -T front sh -c 'find storage/logs -name "*.log" -mtime +14 -print -delete | wc -l' 2>/dev/null | sed 's/^/SeAT: removed /') || true
+        after=$(df --output=avail -BM / | tail -1 | tr -dc '0-9')
+        echo "== Freed about $(( (after - before) / 1024 )) GB"
+        df -h / | tail -1
+        ;;
     update-gate)
         # Only fetches the newest scripts (this file included): no build, nothing restarts.
         cd "$REPO" && git pull --ff-only && git log --oneline -1
