@@ -178,15 +178,27 @@ class LaunchGroupsController extends Controller
             'login_account_ids.*' => ['integer'],
         ]);
         $name = trim($data['name']);
-        if (LaunchGroup::query()->whereNull('user_id')->where('name', $name)->exists()) {
-            return response()->json(['message' => 'That name is a corp group already: pick another.'], 422);
-        }
         $links = AccountCharacter::query()
             ->whereIn('account_id', Account::query()->where('user_id', $user->id)->pluck('id'))
             ->whereIn('character_id', array_map('intval', $data['character_ids']))
             ->get();
         if ($links->isEmpty() && $data['character_ids'] !== []) {
             return response()->json(['message' => 'None of those characters is in your accounts.'], 422);
+        }
+        // 7 Dec (Tsa: every launch group can add characters and accounts): in a corp group your
+        // own characters and login screens are set; everyone else's stay as they are.
+        $corp = LaunchGroup::query()->whereNull('user_id')->where('name', $name)->first();
+        if ($corp !== null) {
+            $mine = AccountCharacter::query()->whereIn('account_id', Account::query()->where('user_id', $user->id)->pluck('id'))->pluck('id')->all();
+            $corp->characters()->detach($mine);
+            $corp->characters()->attach($links->pluck('id')->all());
+            if (array_key_exists('login_account_ids', $data)) {
+                $myAccounts = Account::query()->where('user_id', $user->id)->pluck('id')->all();
+                $corp->logins()->detach($myAccounts);
+                $corp->logins()->attach(Account::query()->where('user_id', $user->id)->whereIn('id', array_map('intval', $data['login_account_ids']))->pluck('id')->all());
+            }
+
+            return response()->json(['id' => (int) $corp->id, 'ticked' => $links->count()]);
         }
         $group = LaunchGroup::query()->where('user_id', $user->id)->where('name', $name)->first();
         if ($group === null) {
