@@ -219,10 +219,31 @@ class LaunchGroupsController extends Controller
     /** Patch 70: delete one of your own groups from the app. */
     public function appDelete(LaunchGroup $launchGroup): JsonResponse
     {
-        abort_unless($launchGroup->user_id !== null && $launchGroup->user_id === (int) auth()->id(), 403);
+        // 7 Dec: corp groups too, for directors (not the built-in corp slots).
+        $mine = $launchGroup->user_id !== null && $launchGroup->user_id === (int) auth()->id();
+        abort_unless($mine || ($launchGroup->user_id === null && ! $launchGroup->locked && Gate::allows('devilsrage-leader')), 403);
         $launchGroup->delete();
 
         return response()->json(['deleted' => true]);
+    }
+
+    /** 7 Dec: rename a launch group from the app: your own, or a corp group for directors. */
+    public function appRename(Request $request, LaunchGroup $launchGroup): JsonResponse
+    {
+        $mine = $launchGroup->user_id !== null && $launchGroup->user_id === (int) auth()->id();
+        abort_unless($mine || ($launchGroup->user_id === null && Gate::allows('devilsrage-leader')), 403);
+        $name = trim((string) $request->validate(['name' => ['required', 'string', 'max:40']])['name']);
+        $taken = LaunchGroup::query()
+            ->where('id', '!=', $launchGroup->id)
+            ->where('name', $name)
+            ->where(fn ($q) => $q->whereNull('user_id')->orWhere('user_id', auth()->id()))
+            ->exists();
+        if ($taken) {
+            return response()->json(['message' => 'You have a launch group called that already.'], 422);
+        }
+        $launchGroup->update(['name' => $name]);
+
+        return response()->json(['renamed' => true, 'name' => $name]);
     }
 
     /** Directors: a corp launch group every pilot can tick on their characters. */
