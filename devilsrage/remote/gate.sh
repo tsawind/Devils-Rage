@@ -499,7 +499,7 @@ case "$ACTION" in
             echo "== Schedules for devilsrage", PHP_EOL;
             foreach (DB::table("schedules")->where("command", "like", "devilsrage:%")->get(["command", "expression"]) as $s) { echo "  ", $s->command, "  ", $s->expression, PHP_EOL; }
             echo "== Other schedules: ", DB::table("schedules")->count(), " in all", PHP_EOL;
-            echo "== Jobs waiting: ", DB::table("jobs")->count(), " · failed in the last 3 days: ", DB::table("failed_jobs")->where("failed_at", ">=", now()->subDays(3))->count(), PHP_EOL;
+            echo "== Failed jobs in the last 3 days: ", DB::table("failed_jobs")->where("failed_at", ">=", now()->subDays(3))->count(), PHP_EOL;
         ' 2>&1 | cut -c1-200
         echo "== Recording now"
         docker compose exec -T front php artisan devilsrage:pi:hourly --dry-run 2>&1 | grep -v "PI message for user" | tail -n 15 | cut -c1-300
