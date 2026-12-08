@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use DevilsRage\Seat\Http\Controllers\AccountsController;
+use DevilsRage\Seat\Http\Controllers\AppApiController;
 use DevilsRage\Seat\Http\Controllers\BotApiController;
 use DevilsRage\Seat\Http\Controllers\HomeController;
 use DevilsRage\Seat\Http\Controllers\LaunchGroupsController;
@@ -13,6 +14,7 @@ use DevilsRage\Seat\Http\Controllers\SkillPlansController;
 use DevilsRage\Seat\Http\Controllers\SpFarmController;
 use DevilsRage\Seat\Http\Controllers\SrpBattleController;
 use DevilsRage\Seat\Http\Controllers\SuggestionsController;
+use DevilsRage\Seat\Http\Middleware\AppKeyAuth;
 use DevilsRage\Seat\Http\Middleware\BotApiKey;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Route;
@@ -89,6 +91,10 @@ Route::group([
     Route::post('launch-groups/{launchGroup}/app-delete', [LaunchGroupsController::class, 'appDelete'])->name('devilsrage.groups.app.delete');
     Route::post('launch-groups/{launchGroup}/app-rename', [LaunchGroupsController::class, 'appRename'])->name('devilsrage.groups.app.rename');
     Route::post('launch-groups/corp', [LaunchGroupsController::class, 'storeCorp'])->name('devilsrage.groups.corp.store');
+    // 7 Dec: the Devils app's own keys (made by the app while signed in; revocable).
+    Route::post('app-keys', [AppApiController::class, 'makeKey'])->name('devilsrage.appkeys.make');
+    Route::get('app-keys', [AppApiController::class, 'keys'])->name('devilsrage.appkeys.index');
+    Route::post('app-keys/{appKey}/revoke', [AppApiController::class, 'revokeKey'])->whereNumber('appKey')->name('devilsrage.appkeys.revoke');
     Route::post('launch-groups/{launchGroup}/corp-delete', [LaunchGroupsController::class, 'deleteCorp'])->name('devilsrage.groups.corp.delete');
 
     Route::get('layout', [AccountsController::class, 'layout'])->name('devilsrage.layout');
@@ -131,4 +137,24 @@ Route::group([
     Route::get('people', [BotApiController::class, 'people']);
     Route::get('fits', [BotApiController::class, 'fits']);
     Route::get('fits/{fittingId}', [BotApiController::class, 'fit'])->whereNumber('fittingId');
+});
+
+// 7 Dec: the Devils app's API, with its own key ("Authorization: Bearer drk_..."; AppKeyAuth).
+Route::group([
+    'middleware' => [AppKeyAuth::class, ThrottleRequests::class.':600,1', \Illuminate\Routing\Middleware\SubstituteBindings::class],
+    'prefix' => 'devilsrage/app',
+], function (): void {
+    Route::get('me', [AppApiController::class, 'me']);
+    Route::get('launch-groups.json', [LaunchGroupsController::class, 'json']);
+    Route::post('launch-groups', [LaunchGroupsController::class, 'appSave']);
+    Route::post('launch-groups/{launchGroup}/delete', [LaunchGroupsController::class, 'appDelete'])->whereNumber('launchGroup');
+    Route::post('launch-groups/{launchGroup}/rename', [LaunchGroupsController::class, 'appRename'])->whereNumber('launchGroup');
+    Route::post('accounts-info', [AppApiController::class, 'accountsInfo']);
+    Route::get('files', [AppApiController::class, 'files']);
+    Route::post('files', [AppApiController::class, 'startFile']);
+    Route::post('files/{appFile}/chunk/{index}', [AppApiController::class, 'putChunk'])->whereNumber('appFile')->whereNumber('index');
+    Route::post('files/{appFile}/done', [AppApiController::class, 'finishFile'])->whereNumber('appFile');
+    Route::get('files/{appFile}/chunk/{index}', [AppApiController::class, 'getChunk'])->whereNumber('appFile')->whereNumber('index');
+    Route::post('files/{appFile}/share', [AppApiController::class, 'shareFile'])->whereNumber('appFile');
+    Route::post('files/{appFile}/delete', [AppApiController::class, 'deleteFile'])->whereNumber('appFile');
 });
