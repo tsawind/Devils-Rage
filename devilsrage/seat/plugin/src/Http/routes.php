@@ -150,6 +150,9 @@ Route::group([
     Route::post('launch-groups/{launchGroup}/delete', [LaunchGroupsController::class, 'appDelete'])->whereNumber('launchGroup');
     Route::post('launch-groups/{launchGroup}/rename', [LaunchGroupsController::class, 'appRename'])->whereNumber('launchGroup');
     Route::post('accounts-info', [AppApiController::class, 'accountsInfo']);
+    // Assets (the app's Assets page, kept on the PC and refreshed with the key).
+    Route::get('assets.json', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'json']);
+    Route::post('assets/mode', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'mode']);
     Route::get('files', [AppApiController::class, 'files']);
     Route::post('files', [AppApiController::class, 'startFile']);
     Route::post('files/{appFile}/chunk/{index}', [AppApiController::class, 'putChunk'])->whereNumber('appFile')->whereNumber('index');
