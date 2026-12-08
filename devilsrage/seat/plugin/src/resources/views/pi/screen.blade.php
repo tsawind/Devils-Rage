@@ -238,6 +238,7 @@
       <button type="button" data-tab="options" title="Your P0 → P2 planets restarted weekly, every 4 or 2 days, or daily: ISK against logins">Setup options</button>
       <button type="button" data-tab="map" title="Every spot the corp has extracted from, and pairs of good spots for one P0 → P2 setup">Corp map</button>
       <button type="button" data-tab="scan" title="Two scan screenshots in, one map of where both resources are hot">Scan combiner</button>
+      <button type="button" class="app-only scan-open" hidden title="Spin a planet in EVE; the app maps its resources for the corp (desktop app only)">🌐 Planet scan</button>
       @if($leader)<button type="button" data-tab="corp">Corp overview</button>@endif
       <button type="button" data-tab="alerts">Alerts</button>
     </nav>
@@ -784,6 +785,10 @@
     show(location.hash.slice(1) || 'run');
     const said = document.getElementById('login-said');
     window.addEventListener('devils-rage-app:played', (e) => { if (said) said.textContent = (e.detail && e.detail.said) || ''; });
+    // 7 Dec (Tsa): the app's planet scanner opens from here (its Home tile moved into this page).
+    document.querySelectorAll('.scan-open').forEach((b) => b.addEventListener('click', () => {
+      try { window.open('https://dr-app.invalid/planet-scan', '_blank'); } catch (err) {}
+    }));
     document.querySelectorAll('.login-char').forEach((b) => b.addEventListener('click', () => {
       // 30 Nov: a character in space asks on the button itself: click again within 6 s.
       const space = b.dataset.space;
