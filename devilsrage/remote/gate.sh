@@ -489,6 +489,21 @@ case "$ACTION" in
             echo "colonies: ", DB::table("character_planets")->count(), " · extractor pins running now: ", DB::table("character_planet_pins")->whereNotNull("expiry_time")->where("expiry_time", ">", now())->count(), " · stopped: ", DB::table("character_planet_pins")->whereNotNull("expiry_time")->where("expiry_time", "<=", now())->count(), " · newest colony update ", DB::table("character_planets")->max("updated_at"), PHP_EOL;
         ' 2>&1 | cut -c1-220
         ;;
+    seat-pi-record)
+        # 7 Dec: extractor programs stopped being recorded on 5 Dec. Is the hourly job scheduled,
+        # does SeAT's scheduler run, and record now (--dry-run: no Discord messages).
+        cd "$HOME/seat-docker"
+        echo "== SeAT containers"
+        docker compose ps --format '{{.Service}}	{{.Status}}' 2>/dev/null || docker compose ps
+        docker compose exec -T front php artisan tinker --execute='
+            echo "== Schedules for devilsrage", PHP_EOL;
+            foreach (DB::table("schedules")->where("command", "like", "devilsrage:%")->get(["command", "expression"]) as $s) { echo "  ", $s->command, "  ", $s->expression, PHP_EOL; }
+            echo "== Other schedules: ", DB::table("schedules")->count(), " in all", PHP_EOL;
+            echo "== Jobs waiting: ", DB::table("jobs")->count(), " · failed in the last 3 days: ", DB::table("failed_jobs")->where("failed_at", ">=", now()->subDays(3))->count(), PHP_EOL;
+        ' 2>&1 | cut -c1-200
+        echo "== Recording now"
+        docker compose exec -T front php artisan devilsrage:pi:hourly --dry-run 2>&1 | grep -v "PI message for user" | tail -n 15 | cut -c1-300
+        ;;
     seat-pi-who)
         # 30 Nov: Tsa's characters for the PI groups: colonies, extractor expiry, PI skills
         # (names, counts and skill levels only).
