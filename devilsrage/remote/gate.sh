@@ -472,6 +472,23 @@ case "$ACTION" in
         echo "== Busiest containers right now"
         docker stats --no-stream --format '{{.Name}}	{{.CPUPerc}}	{{.MemUsage}}' 2>/dev/null | sort -k2 -t$'\t' -rh | head -n 8
         ;;
+    seat-pi-summary)
+        # 7 Dec (Tsa: "hopefully all the scans I have done were all recorded, all my restarts…"):
+        # what was saved, counts and times only (planet names, character names, no cells).
+        cd "$HOME/seat-docker"
+        docker compose exec -T front php artisan tinker --execute='
+            $since = now()->subDay();
+            echo "== Scans (saved maps, newest per planet and resource)", PHP_EOL;
+            echo "planets scanned: ", DB::table("devilsrage_pi_scans")->distinct()->count("planet_id"), " · maps: ", DB::table("devilsrage_pi_scans")->count(), " · saved in the last 24 h: ", DB::table("devilsrage_pi_scans")->where("updated_at", ">=", $since)->count(), PHP_EOL;
+            echo "snapshots kept: ", DB::table("devilsrage_pi_scan_snapshots")->count(), " · in the last 24 h: ", DB::table("devilsrage_pi_scan_snapshots")->where("created_at", ">=", $since)->count(), PHP_EOL;
+            foreach (DB::table("devilsrage_pi_scans")->selectRaw("resource, count(*) n, round(avg(coverage),3) cov, max(updated_at) last")->groupBy("resource")->orderBy("resource")->get() as $r) { echo "  ", $r->resource, ": ", $r->n, " planet(s), avg coverage ", $r->cov, ", last ", $r->last, PHP_EOL; }
+            echo "== Extractor programs recorded (hourly, devilsrage_pi_runs)", PHP_EOL;
+            echo "all: ", DB::table("devilsrage_pi_runs")->count(), " · started in the last 24 h: ", DB::table("devilsrage_pi_runs")->where("install_time", ">=", $since)->count(), " · newest recorded ", DB::table("devilsrage_pi_runs")->max("created_at"), PHP_EOL;
+            foreach (DB::table("devilsrage_pi_runs as r")->join("character_infos as c", "c.character_id", "=", "r.character_id")->where("r.install_time", ">=", $since)->selectRaw("c.name, count(*) n, sum(r.qty_per_cycle * floor(timestampdiff(SECOND, r.install_time, r.expiry_time) / nullif(r.cycle_time,0))) total, max(r.install_time) last")->groupBy("c.name")->orderBy("c.name")->get() as $r) { echo "  ", $r->name, ": ", $r->n, " extractor(s) restarted, ~", number_format((float) $r->total), " units over their programs, last ", $r->last, PHP_EOL; }
+            echo "== SeAT colony data", PHP_EOL;
+            echo "colonies: ", DB::table("character_planets")->count(), " · extractor pins running now: ", DB::table("character_planet_pins")->whereNotNull("expiry_time")->where("expiry_time", ">", now())->count(), " · stopped: ", DB::table("character_planet_pins")->whereNotNull("expiry_time")->where("expiry_time", "<=", now())->count(), " · newest colony update ", DB::table("character_planets")->max("updated_at"), PHP_EOL;
+        ' 2>&1 | cut -c1-220
+        ;;
     seat-pi-who)
         # 30 Nov: Tsa's characters for the PI groups: colonies, extractor expiry, PI skills
         # (names, counts and skill levels only).
