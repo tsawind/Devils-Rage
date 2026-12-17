@@ -398,6 +398,19 @@ case "$ACTION" in
                 $other = 0; foreach ($found as $f) { $d = abs(fmod($f[1] - $best[1] + 540, 360) - 180); if ($f[2] !== $best[2] || $d > 20) { $other = $f[3]; break; } }
                 $all = array_column($found, 3); sort($all); $median = $all[intdiv(count($all), 2)];
                 echo $name, " | ", $snap->resource, " | ", $snap->created_at, " | cov ", round($snap->coverage, 2), " | heads ", count($heads), " | best lat ", $best[0], " lon ", $best[1], $best[2] ? " MIRRORED" : "", " heat ", round($best[3], 3), " | next ", round($other, 3), " | typical ", round($median, 3), PHP_EOL;
+                // One planet, one day, one sky: every raw scored together (each as how far above its own
+                // typical, in its own spread), so they must agree on one place.
+                $mean = array_sum($all) / count($all); $sd = sqrt(max(1e-9, array_sum(array_map(fn ($v) => ($v - $mean) ** 2, $all)) / count($all)));
+                $jkey = $snap->planet_id."|".substr((string) $snap->created_at, 0, 10);
+                foreach ($found as $f) { $k = ($f[2] ? "m" : "n").$f[0]."|".$f[1]; $joint[$jkey][$k] = ($joint[$jkey][$k] ?? 0) + ($f[3] - $mean) / $sd; }
+                $jname[$jkey] = $name; $jcount[$jkey] = ($jcount[$jkey] ?? 0) + 1;
+            }
+            echo PHP_EOL, "== Each planet, all its raws together (z = spreads above typical, summed)", PHP_EOL;
+            foreach ($joint ?? [] as $jkey => $scores) {
+                arsort($scores); $keys = array_keys($scores); $top = $keys[0];
+                [$tm, $tla, $tlo] = [substr($top, 0, 1), (float) explode("|", substr($top, 1))[0], (float) explode("|", $top)[1]];
+                $next = null; foreach ($keys as $k) { $lo = (float) explode("|", $k)[1]; $d = abs(fmod($lo - $tlo + 540, 360) - 180); if (substr($k, 0, 1) !== $tm || $d > 20) { $next = $scores[$k]; break; } }
+                echo $jname[$jkey], " ", explode("|", $jkey)[1], " (", $jcount[$jkey], " raws): lat ", $tla, " lon ", $tlo, $tm === "m" ? " MIRRORED" : "", " z ", round($scores[$top], 2), " | next ", round($next ?? 0, 2), PHP_EOL;
             }
         ' 2>&1 | cut -c1-300
         ;;
