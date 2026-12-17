@@ -213,13 +213,24 @@ class PiController extends Controller
             ],
             'hasDiscord' => ConnectorUser::query()->where('connector_type', 'discord')->where('user_id', $user->id)->exists(),
             'leader' => $leader,
-            'corp' => $leader ? $this->corp($now, $jita, $hub, $taxRate, $piSkills) : null,
+            // 17 Dec (Tsa: the PI pages are slow to load): the corp overview (every corp pilot's
+            // colonies and prices) is kept 10 minutes; SeAT's own PI data updates hourly.
+            'corp' => $leader ? Cache::remember('devilsrage:pi:corp:'.$hub.':'.(int) round($taxRate * 10000), 600, fn () => $this->corp($now, $jita, $hub, $taxRate, $piSkills)) : null,
             'templates' => $this->templates((int) $user->id, $leader),
             'options' => $this->setupOptions($colonies, $prices, $taxRate),
             'alphaIds' => $alphaIds,
-            'corpMap' => $this->corpMap($data, $leader),
             'loginAccounts' => $this->loginAccounts((int) $user->id),
         ]);
+    }
+
+    /**
+     * 17 Dec (Tsa: "not quite sure how the Corp map helps me, the app probably needs that info"):
+     * the corp map's spots are no longer worked out with every PI page (one tab fewer, a faster
+     * page); the same data as JSON for the app and later tools.
+     */
+    public function corpMapJson(): JsonResponse
+    {
+        return response()->json(['planets' => $this->corpMap(new PiData(), Gate::allows('devilsrage-leader')), 'now' => now()->getTimestamp()]);
     }
 
     /**
@@ -246,7 +257,7 @@ class PiController extends Controller
                     continue;
                 }
                 $id = (int) $link->character_id;
-                $chars[] = ['id' => $id, 'name' => (string) ($names[$id] ?? $link->displayName()), 'docked' => $where[$id]['docked'] ?? null, 'system' => $where[$id]['system'] ?? null, 'online' => in_array($id, $online, true)];
+                $chars[] = ['id' => $id, 'name' => (string) ($names[$id] ?? $link->displayName()), 'docked' => $where[$id]['docked'] ?? null, 'system' => $where[$id]['system'] ?? null, 'ship' => $where[$id]['ship'] ?? null, 'online' => in_array($id, $online, true)];
             }
             $out[] = ['nickname' => (string) $account->nickname, 'launcher_user_id' => $account->launcher_user_id === null ? null : (int) $account->launcher_user_id, 'characters' => $chars];
         }

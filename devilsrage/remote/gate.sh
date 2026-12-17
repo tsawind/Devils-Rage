@@ -366,6 +366,41 @@ case "$ACTION" in
             }
         ' 2>&1 | cut -c1-300
         ;;
+    seat-pi-tie)
+        # 17 Dec: where each saved scan sits in EVE's own coordinates. The sky-locked scanner starts
+        # each planet's longitude 0 anywhere, so the whole circle is searched (and the mirrored
+        # longitude, latitude +-4 deg) for where the corp's extractor heads of that raw (now and the
+        # last 180 days of programs) sit hottest. A planet's scans from one sky should all agree.
+        # Snapshots of 80 %+ coverage, the newest per planet, raw and day.
+        cd "$HOME/seat-docker"
+        docker compose exec -T front php artisan tinker --execute='
+            $S = DevilsRage\Seat\Pi\PiScan::class;
+            $snaps = DevilsRage\Seat\Models\PiScanSnapshot::query()->where("coverage", ">=", 0.8)->orderByDesc("created_at")->get();
+            $seen = [];
+            foreach ($snaps as $snap) {
+                $key = $snap->planet_id."|".$snap->resource."|".substr((string) $snap->created_at, 0, 10);
+                if (isset($seen[$key])) { continue; } $seen[$key] = true;
+                $p0 = DB::table("invTypes")->where("typeName", $snap->resource)->value("typeID");
+                $heads = [];
+                foreach (DB::table("character_planet_extractors")->where("planet_id", $snap->planet_id)->where("product_type_id", $p0)->get() as $x) {
+                    foreach (DB::table("character_planet_heads")->where("character_id", $x->character_id)->where("extractor_id", $x->pin_id)->get() as $h) { $heads[] = [(float) $h->latitude, (float) $h->longitude]; }
+                }
+                foreach (DB::table("devilsrage_pi_runs")->where("planet_id", $snap->planet_id)->where("product_type_id", $p0)->where("install_time", ">=", now()->subDays(180))->get(["latitude", "longitude"]) as $r) { $heads[] = [(float) $r->latitude, (float) $r->longitude]; }
+                $name = DB::table("planets")->where("planet_id", $snap->planet_id)->value("name");
+                if (count($heads) < 6) { echo $name, " ", $snap->resource, " ", $snap->created_at, ": ", count($heads), " heads, too few", PHP_EOL; continue; }
+                $cells = $S::despeckle($snap->cells);
+                $score = function (float $dLat, float $dLon, bool $m) use ($cells, $heads, $S) { $s = 0; $n = 0; foreach ($heads as [$la, $lo]) { $v = $S::heatAt($cells, max(0.0, min(M_PI - 1e-6, $la + $dLat)), ($m ? 2 * M_PI - $lo : $lo) + $dLon); if ($v !== null) { $s += $v; $n++; } } return $n >= 0.6 * count($heads) ? $s / $n : 0; };
+                $found = [];
+                foreach ([false, true] as $m) { for ($a = -4; $a <= 4; $a += 2) { for ($o = 0; $o < 360; $o += 2) { $found[] = [$a, $o, $m, $score($a * M_PI / 180, $o * M_PI / 180, $m)]; } } }
+                usort($found, fn ($x, $y) => $y[3] <=> $x[3]);
+                $best = $found[0];
+                for ($a = $best[0] - 1; $a <= $best[0] + 1; $a += 0.5) { for ($o = $best[1] - 2; $o <= $best[1] + 2; $o += 0.5) { $v = $score($a * M_PI / 180, $o * M_PI / 180, $best[2]); if ($v > $best[3]) { $best = [$a, $o, $best[2], $v]; } } }
+                $other = 0; foreach ($found as $f) { $d = abs(fmod($f[1] - $best[1] + 540, 360) - 180); if ($f[2] !== $best[2] || $d > 20) { $other = $f[3]; break; } }
+                $all = array_column($found, 3); sort($all); $median = $all[intdiv(count($all), 2)];
+                echo $name, " | ", $snap->resource, " | ", $snap->created_at, " | cov ", round($snap->coverage, 2), " | heads ", count($heads), " | best lat ", $best[0], " lon ", $best[1], $best[2] ? " MIRRORED" : "", " heat ", round($best[3], 3), " | next ", round($other, 3), " | typical ", round($median, 3), PHP_EOL;
+            }
+        ' 2>&1 | cut -c1-300
+        ;;
     seat-pi-repeat)
         # Two latest scans of each planet's raw compared: how much they differ everywhere (scanner
         # noise), and in the 150 km round Tsawind's J145735 II extractor vs the ring round that.

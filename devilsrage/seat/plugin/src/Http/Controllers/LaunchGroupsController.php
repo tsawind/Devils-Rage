@@ -69,7 +69,7 @@ class LaunchGroupsController extends Controller
                 $name = (string) ($names[$link->character_id] ?? $link->displayName());
                 // 20 Nov: its access level, for the Spy / Ally / Public marks on the app's previews and bars.
                 $spot = $where[(int) $link->character_id] ?? null;
-                $chars[] = ['id' => (int) $link->character_id, 'name' => $name, 'level' => $link->accessLevel(), 'docked' => $spot['docked'] ?? null, 'system' => $spot['system'] ?? null, 'last_login' => ($at = $lastLogins[$link->character_id] ?? null) ? strtotime((string) $at) : null];
+                $chars[] = ['id' => (int) $link->character_id, 'name' => $name, 'level' => $link->accessLevel(), 'docked' => $spot['docked'] ?? null, 'system' => $spot['system'] ?? null, 'ship' => $spot['ship'] ?? null, 'location_at' => isset($spot['at']) ? strtotime((string) $spot['at']) : null, 'last_login' => ($at = $lastLogins[$link->character_id] ?? null) ? strtotime((string) $at) : null];
                 foreach ($link->launchGroups as $group) {
                     $members[$group->id][] = ['name' => $name, 'account' => $account->nickname, 'character_id' => (int) $link->character_id];
                 }

@@ -236,8 +236,6 @@
       <button type="button" data-tab="colonies">My colonies</button>
       <button type="button" data-tab="templates">Templates</button>
       <button type="button" data-tab="options" title="Your P0 → P2 planets restarted weekly, every 4 or 2 days, or daily: ISK against logins">Setup options</button>
-      <button type="button" data-tab="map" title="Every spot the corp has extracted from, and pairs of good spots for one P0 → P2 setup">Corp map</button>
-      <button type="button" data-tab="scan" title="Two scan screenshots in, one map of where both resources are hot">Scan combiner</button>
       <button type="button" class="app-only scan-open" hidden title="Spin a planet in EVE; the app maps its resources for the corp (desktop app only)">🌐 Planet scan</button>
       @if($leader)<button type="button" data-tab="corp">Corp overview</button>@endif
       <button type="button" data-tab="alerts">Alerts</button>
@@ -749,8 +747,16 @@
     #pane-login .where { color: #8a8a92; font-size: 12px; }
   </style>
   <section class="pane" id="pane-login" aria-label="Log in">
+    {{-- 17 Dec (Tsa): who's due goes in through your PI launch groups (each row with the profile the
+         group gives it); anyone due who's in no PI group logs in on its own, with its account's own
+         profile. The launcher's account settings are never changed. --}}
+    <div class="card" id="pi-plan-card" data-due='@json(array_column($run['characters'], 'name'))'>
+      <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b>Who's due for PI</b><span class="muted small" id="pi-plan-said">Working out which launch groups bring them in…</span></div>
+      <div id="pi-plan" style="display:flex;flex-direction:column;gap:8px;margin-top:8px"></div>
+      <p class="muted small" style="margin-bottom:0">Launch groups whose name starts with PI (PI, pi2, PI 3 …) are used, in the launcher's order, as Peepshow last read them (Read every account) and as Your accounts has them. Anyone due who's in none of them logs in on their own with their account's own client profile.</p>
+    </div>
     <div class="card">
-      <p class="muted small" style="margin-top:0">Logs a character straight in through the EVE launcher (it must be open and signed in): Peepshow opens the account in the launcher and holds on the character's portrait (Quick launch). Each account starts with its own client profile. Docked / in space is SeAT's last ESI location: a character in space asks first.</p>
+      <p class="muted small" style="margin-top:0">Logs a character straight in through the EVE launcher (it must be open and signed in): Peepshow opens the account in the launcher and holds on the character's portrait (Quick launch). Each account starts with its own client profile (the launcher's account setting; never changed here). Docked / in space is SeAT's last ESI location: a character in space asks first.</p>
       <div id="login-said" class="small" style="min-height:1.4em"></div>
       @foreach($loginAccounts as $acct)
         <div class="login-acct" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 0;border-bottom:1px solid #222228">
@@ -784,7 +790,80 @@
     document.querySelectorAll('.app-only').forEach((el) => { el.hidden = false; });
     show(location.hash.slice(1) || 'run');
     const said = document.getElementById('login-said');
-    window.addEventListener('devils-rage-app:played', (e) => { if (said) said.textContent = (e.detail && e.detail.said) || ''; });
+    window.addEventListener('devils-rage-app:played', (e) => {
+      const text = (e.detail && e.detail.said) || '';
+      if (said) said.textContent = text;
+      const ps = document.getElementById('pi-plan-said');
+      if (ps && e.detail && e.detail.group) ps.textContent = text;
+    });
+    // 17 Dec: the PI log in plan (the app knows the launcher's groups and who's in game).
+    const planCard = document.getElementById('pi-plan-card');
+    const due = planCard ? JSON.parse(planCard.dataset.due || '[]') : [];
+    const planSaid = document.getElementById('pi-plan-said');
+    const planHost = document.getElementById('pi-plan');
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const askPlan = () => {
+      if (!due.length) { planSaid.textContent = 'Nobody is due right now.'; return; }
+      try { window.open('https://dr-app.invalid/pi-login-plan?' + due.map((n) => 'due=' + encodeURIComponent(n)).join('&'), '_blank'); } catch (err) {}
+    };
+    window.addEventListener('devils-rage-app:pi-plan', (e) => {
+      const plan = e.detail || {};
+      const away = new Map((plan.away || []).map(([n, w]) => [n.toLowerCase(), w]));
+      const awayOf = (names) => names.filter((n) => away.has(n.toLowerCase()));
+      const chip = (n, extra) => '<span class="chip' + (away.has(n.toLowerCase()) ? ' bad' : ' muted') + '"' + (away.has(n.toLowerCase()) ? ' title="In space: ' + esc(away.get(n.toLowerCase())) + '"' : '') + '>' + (away.has(n.toLowerCase()) ? '🚀 ' : '') + esc(n) + (extra || '') + '</span>';
+      planHost.innerHTML = '';
+      const groups = plan.groups || [], alone = plan.alone || [];
+      if (!groups.length && !alone.length) {
+        planSaid.textContent = (plan.in_game || []).length ? 'Everyone due is already in game.' : 'Nobody to log in.';
+      } else {
+        planSaid.textContent = (groups.length ? groups.length + ' launch group' + (groups.length === 1 ? '' : 's') : '') + (groups.length && alone.length ? ' and ' : '') + (alone.length ? alone.length + ' on ' + (alone.length === 1 ? 'its' : 'their') + ' own' : '') + '.' + ((plan.pi_groups || []).length ? '' : ' (No launch group named PI… found.)');
+      }
+      for (const g of groups) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+        const risky = awayOf([...g.due, ...g.also]);
+        row.innerHTML = '<button type="button" class="login-char">▶ Launch ' + esc(g.name) + '</button> due: ' + g.due.map((n) => chip(n)).join(' ')
+          + (g.also.length ? ' <span class="muted small">also logs in:</span> ' + g.also.map((n) => chip(n)).join(' ') : '')
+          + (g.in_game.length ? ' <span class="muted small">already in game: ' + g.in_game.map(esc).join(', ') + '</span>' : '');
+        const b = row.querySelector('button');
+        b.addEventListener('click', () => {
+          if (risky.length && !b.classList.contains('armed')) {
+            b.classList.add('armed');
+            planSaid.textContent = '⚠ ' + g.name + ' logs in ' + risky.map((n) => n + ' (' + away.get(n.toLowerCase()) + ')').join(', ') + ': IN SPACE as SeAT last saw. Click again to launch it anyway.';
+            setTimeout(() => b.classList.remove('armed'), 6000);
+            return;
+          }
+          b.classList.remove('armed');
+          planSaid.textContent = 'Starting ' + g.name + ' in the EVE launcher…';
+          try { window.open('https://dr-app.invalid/pi-launch-group?name=' + encodeURIComponent(g.name), '_blank'); } catch (err) {}
+        });
+        planHost.appendChild(row);
+      }
+      if (alone.length) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+        row.innerHTML = '<span class="muted small">On their own (their account\'s own profile):</span>';
+        for (const a of alone) {
+          const own = [...document.querySelectorAll('#pane-login .login-char[data-name]')].find((x) => x.dataset.name.toLowerCase() === a.name.toLowerCase());
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'login-char';
+          b.innerHTML = (away.has(a.name.toLowerCase()) ? '🚀 ' : '▶ ') + esc(a.name);
+          if (!own) { b.disabled = true; b.title = 'Not in Your accounts'; }
+          else b.addEventListener('click', () => own.click());
+          row.appendChild(b);
+        }
+        planHost.appendChild(row);
+      }
+      if ((plan.in_game || []).length) {
+        const row = document.createElement('div');
+        row.className = 'muted small';
+        row.textContent = 'Already in game: ' + plan.in_game.join(', ');
+        planHost.appendChild(row);
+      }
+    });
+    askPlan();
+    document.querySelector('[data-tab="login"]').addEventListener('click', askPlan);
     // 7 Dec (Tsa): the app's planet scanner opens from here (its Home tile moved into this page).
     document.querySelectorAll('.scan-open').forEach((b) => b.addEventListener('click', () => {
       try { window.open('https://dr-app.invalid/planet-scan', '_blank'); } catch (err) {}
