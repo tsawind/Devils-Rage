@@ -713,6 +713,21 @@ case "$ACTION" in
         echo "mapper: $("${C[@]}" exec -T app sh -c 'du -sh storage/logs 2>/dev/null | cut -f1; ls storage/logs | wc -l' 2>/dev/null | paste -sd' ' -) (size, files)"
         echo "SeAT:   $(cd "$HOME/seat-docker" && docker compose exec -T front sh -c 'du -sh storage/logs 2>/dev/null | cut -f1; ls storage/logs | wc -l' 2>/dev/null | paste -sd' ' -) (size, files)"
         ;;
+    disk-detail)
+        # 19 Dec: where the rest of the disk went (read only): each Docker volume, each
+        # container's own log file, the system's logs and caches.
+        echo "== Docker volumes (size)"
+        docker system df -v 2>/dev/null | awk '/^VOLUME NAME/{on=1} on&&NF==0{exit} on' | head -n 20
+        echo "== Container log files (Docker keeps every line unless told otherwise)"
+        for id in $(docker ps -aq); do
+            f=$(docker inspect --format '{{.LogPath}}' "$id" 2>/dev/null)
+            n=$(docker inspect --format '{{.Name}}' "$id" 2>/dev/null)
+            [ -n "$f" ] && printf '%s\t%s\n' "$(sudo -n du -sh "$f" 2>/dev/null | cut -f1 || echo '?')" "$n"
+        done | sort -rh | head -n 20
+        echo "== Log rotation set for containers: $(docker inspect --format '{{.HostConfig.LogConfig.Config}}' $(docker ps -q) 2>/dev/null | sort | uniq -c | tr '\n' ' ')"
+        echo "== System"
+        sudo -n du -xsh /var/log /var/log/journal /var/cache/apt /var/lib/snapd /var/lib/docker/containers /tmp 2>/dev/null || du -xsh /var/log /var/cache/apt /tmp 2>/dev/null
+        ;;
     disk-cleanup)
         # 7 Dec: safe clean-up only. Never touches databases (volumes), backups or running
         # containers' images: images no container uses, the build cache, app logs over 14 days.
@@ -762,7 +777,7 @@ case "$ACTION" in
         ;;
     *)
         echo "!! Unknown action: $ACTION"
-        echo "   Allowed: status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins"
+        echo "   Allowed: disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins"
         exit 2
         ;;
 esac
