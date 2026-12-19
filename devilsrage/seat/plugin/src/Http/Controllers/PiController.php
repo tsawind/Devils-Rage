@@ -12,6 +12,7 @@ use DevilsRage\Seat\Models\PiTemplate as StoredTemplate;
 use DevilsRage\Seat\Models\Setting;
 use DevilsRage\Seat\Pi\PiData;
 use DevilsRage\Seat\Pi\PiFeed;
+use DevilsRage\Seat\Pi\PiHistory;
 use DevilsRage\Seat\Pi\PiMap;
 use DevilsRage\Seat\Pi\PiOptions;
 use DevilsRage\Seat\Pi\PiMoney;
@@ -221,6 +222,97 @@ class PiController extends Controller
             'alphaIds' => $alphaIds,
             'loginAccounts' => $this->loginAccounts((int) $user->id),
         ]);
+    }
+
+    /**
+     * 18 Dec (Tsa: the extraction, the heads' placements and the hot spots' regrowth over the time
+     * we've been scanning): one planet's scans of one raw over time (80 %+ coverage, the newest
+     * of each day), each lined up with the newest, with its hot spots; and the corp's extractor
+     * programs on that planet and raw (180 days), drawn only where the heads clearly tie the scan
+     * to EVE's coordinates. No planet: the planets and raws that have two dates or more.
+     */
+    public function scanHistory(Request $request): JsonResponse
+    {
+        $planet = (int) $request->query('planet', 0);
+        $resource = (string) $request->query('resource', '');
+        if ($planet === 0 || $resource === '') {
+            $rows = PiScanSnapshot::query()->where('coverage', '>=', 0.8)
+                ->selectRaw('planet_id, resource, COUNT(DISTINCT DATE(created_at)) as days, MAX(created_at) as latest')
+                ->groupBy('planet_id', 'resource')->get();
+            $names = DB::table('planets')->whereIn('planet_id', $rows->pluck('planet_id')->unique()->all())->pluck('name', 'planet_id');
+            $list = $rows->map(fn ($r) => ['planet' => (int) $r->planet_id, 'name' => (string) ($names[$r->planet_id] ?? $r->planet_id), 'resource' => (string) $r->resource, 'days' => (int) $r->days, 'latest' => (string) $r->latest])
+                ->sortBy(fn ($r) => $r['name'].' '.$r['resource'])->values()->all();
+
+            return response()->json(['list' => $list]);
+        }
+        $key = 'devilsrage:pi:history:'.$planet.':'.md5($resource).':'.PiScanSnapshot::query()->where('planet_id', $planet)->where('resource', $resource)->max('id');
+        $out = Cache::remember($key, 3600, function () use ($planet, $resource): array {
+            $snaps = PiScanSnapshot::query()->where('planet_id', $planet)->where('resource', $resource)->where('coverage', '>=', 0.8)->orderByDesc('created_at')->get();
+            $byDay = [];
+            foreach ($snaps as $snap) {
+                $day = substr((string) $snap->created_at, 0, 10);
+                $byDay[$day] ??= $snap;
+            }
+            $byDay = array_slice($byDay, 0, 8, true);
+            if ($byDay === []) {
+                return ['dates' => []];
+            }
+            $newest = reset($byDay);
+            $ref = PiScan::despeckle($newest->cells);
+            $dates = [];
+            foreach ($byDay as $day => $snap) {
+                $cells = PiScan::despeckle($snap->cells);
+                $line = $snap === $newest ? ['shift' => 0, 'mirrored' => false, 'corr' => 1.0, 'next' => 0.0] : PiHistory::align($ref, $cells);
+                $moved = $snap === $newest ? $cells : PiHistory::shifted($cells, $line['shift'], $line['mirrored']);
+                $dates[] = ['day' => $day, 'at' => (string) $snap->created_at, 'coverage' => round((float) $snap->coverage, 3), 'line' => $line, 'cells' => base64_encode($moved), 'spots' => PiHistory::spots($moved)];
+            }
+            // How hot each of the newest and older spots was on every date (the same place).
+            $places = [];
+            foreach ($dates as $d) {
+                foreach ($d['spots'] as $spot) {
+                    foreach ($places as $p) {
+                        if (PiHistory::degreesApart($p['row'], $p['col'], $spot['row'], $spot['col']) < 8) {
+                            continue 2;
+                        }
+                    }
+                    $places[] = ['row' => $spot['row'], 'col' => $spot['col']];
+                }
+            }
+            foreach ($places as &$p) {
+                $p['heat'] = array_map(fn ($d) => ($h = PiHistory::around(base64_decode($d['cells']), $p['row'], $p['col'], 2)) === null ? null : round($h, 3), $dates);
+            }
+            unset($p);
+            // The corp's programs on this raw here: where (EVE), how much, when.
+            $typeId = DB::table('invTypes')->where('typeName', $resource)->value('typeID');
+            $runs = DB::table('devilsrage_pi_runs')->where('planet_id', $planet)->where('product_type_id', $typeId)->where('install_time', '>=', now()->subDays(180))
+                ->get(['latitude', 'longitude', 'install_time', 'expiry_time', 'cycle_time', 'qty_per_cycle', 'heads']);
+            $heads = [];
+            foreach (DB::table('character_planet_extractors')->where('planet_id', $planet)->where('product_type_id', $typeId)->get() as $x) {
+                foreach (DB::table('character_planet_heads')->where('character_id', $x->character_id)->where('extractor_id', $x->pin_id)->get() as $h) {
+                    $heads[] = [(float) $h->latitude, (float) $h->longitude];
+                }
+            }
+            $points = array_merge($heads, $runs->map(fn ($r) => [(float) $r->latitude, (float) $r->longitude])->all());
+            $tie = PiHistory::tie($ref, $points);
+            $clear = $tie !== null && $tie['z'] - $tie['next_z'] >= 1.5;
+            $programs = [];
+            if ($clear) {
+                foreach ($runs as $r) {
+                    $cell = PiHistory::cellOf((float) $r->latitude, (float) $r->longitude, $tie);
+                    $hours = $r->expiry_time ? max(0, (strtotime((string) $r->expiry_time) - strtotime((string) $r->install_time)) / 3600) : 0;
+                    $units = ($r->cycle_time && $r->qty_per_cycle) ? (int) round($hours * 3600 / max(1, (int) $r->cycle_time) * (int) $r->qty_per_cycle) : null;
+                    $programs[] = ['row' => $cell['row'], 'col' => $cell['col'], 'from' => substr((string) $r->install_time, 0, 10), 'to' => $r->expiry_time ? substr((string) $r->expiry_time, 0, 10) : null, 'heads' => (int) $r->heads, 'units' => $units];
+                }
+                $now = [];
+                foreach ($heads as [$la, $lo]) {
+                    $now[] = PiHistory::cellOf($la, $lo, $tie);
+                }
+            }
+
+            return ['dates' => $dates, 'places' => $places, 'tie' => $tie, 'tie_clear' => $clear, 'programs' => $programs, 'heads_now' => $now ?? []];
+        });
+
+        return response()->json($out + ['planet' => $planet, 'resource' => $resource, 'name' => (string) (DB::table('planets')->where('planet_id', $planet)->value('name') ?? $planet)]);
     }
 
     /**
