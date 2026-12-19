@@ -570,6 +570,7 @@
             @if($sum['comment'] !== '')<div class="muted small">In EVE: “{{ $sum['comment'] }}”</div>@endif
             <div class="acts">
               <button type="button" class="btn sm" data-copy-tpl="{{ $t['id'] }}" title="Copies it so EVE can import it">Copy for EVE</button>
+              <button type="button" class="btn sm app-only" hidden data-eve-tpl="{{ $t['id'] }}" title="Puts it in EVE's own Templates list (Documents\EVE\PlanetaryInteractionTemplates); the app takes it out again after one cycle">▶ Into EVE</button>
               <button type="button" class="btn sm" data-download-tpl="{{ $t['id'] }}">Download</button>
               @if($list === 'mine')
                 <button type="button" class="btn sm" data-edit-tpl="{{ $t['id'] }}">Edit name / note</button>
@@ -591,7 +592,7 @@
         @endforelse
       </section>
     @endforeach
-    <p class="note">A template only fits the planet type it was made on, and needs the same command center level. Copy for EVE, then import it from EVE's Templates window on the colony.</p>
+    <p class="note">A template only fits the planet type it was made on, and needs the same command center level. Copy for EVE, then import it from EVE's Templates window on the colony. In the desktop app, ▶ Into EVE puts it straight into EVE's Templates list, named with the date; the app takes the ones it put there out again after one cycle (8 days). <button type="button" class="btn sm app-only" hidden id="eve-tpl-clear">Take them out now</button> <span class="muted small" id="eve-tpl-said"></span></p>
   </section>
 
   {{-- ============================== Corp overview ============================== --}}
@@ -992,6 +993,15 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }));
+  // 18 Dec: ▶ Into EVE (desktop app): the template file into EVE's own Templates folder.
+  document.querySelectorAll('[data-eve-tpl]').forEach((b) => b.addEventListener('click', () => {
+    const d = tplData(b.dataset.eveTpl);
+    const day = new Date().toISOString().slice(0, 10);
+    try { window.open('https://dr-app.invalid/pi-template-to-eve?who=&planet=&what=' + encodeURIComponent(d.name || 'PI template') + '&day=' + day + '&body=' + encodeURIComponent(d.body), '_blank'); } catch (e) {}
+  }));
+  const eveClear = document.getElementById('eve-tpl-clear');
+  if (eveClear) eveClear.addEventListener('click', () => { try { window.open('https://dr-app.invalid/pi-template-clear', '_blank'); } catch (e) {} });
+  window.addEventListener('devils-rage-app:pi-template', (e) => { const el = document.getElementById('eve-tpl-said'); if (el) el.textContent = (e.detail && e.detail.said) || ''; });
   const tplSaid = (id, text) => { const b = document.querySelector('[data-copy-tpl="' + id + '"]'); if (b) { const was = b.textContent; b.textContent = text; setTimeout(() => { b.textContent = was; }, 2500); } };
   const patch = async (id, body) => { const r = await post(tplUrl(id), body).catch(() => null); if (r && r.ok) reloadOn('templates'); else tplSaid(id, 'Could not save, try again'); };
   document.querySelectorAll('[data-edit-tpl]').forEach((b) => b.addEventListener('click', () => {
