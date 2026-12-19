@@ -714,19 +714,23 @@ case "$ACTION" in
         echo "SeAT:   $(cd "$HOME/seat-docker" && docker compose exec -T front sh -c 'du -sh storage/logs 2>/dev/null | cut -f1; ls storage/logs | wc -l' 2>/dev/null | paste -sd' ' -) (size, files)"
         ;;
     disk-detail)
-        # 19 Dec: where the rest of the disk went (read only): each Docker volume, each
-        # container's own log file, the system's logs and caches.
+        # 19 Dec: where the rest of the disk went (read only): each Docker volume, the biggest
+        # tables in the mapper's and SeAT's databases, each container's log file.
         echo "== Docker volumes (size)"
-        docker system df -v 2>/dev/null | awk '/^VOLUME NAME/{on=1} on&&NF==0{exit} on' | head -n 20
-        echo "== Container log files (Docker keeps every line unless told otherwise)"
+        (docker system df -v 2>/dev/null || true) | sed -n '/^VOLUME NAME/,/^$/p' | head -n 20 || true
+        q="foreach (DB::select(\"SELECT table_name AS t, ROUND((data_length+index_length)/1048576) AS mb, table_rows AS r FROM information_schema.tables WHERE table_schema = DATABASE() ORDER BY data_length+index_length DESC LIMIT 15\") as \$x) { echo str_pad(\$x->mb.' MB', 10).' '.str_pad(\$x->r.' rows', 14).' '.\$x->t.PHP_EOL; }"
+        echo "== Mapper database: biggest tables"
+        (cd "$STACK" && "${C[@]}" exec -T app php artisan tinker --execute="$q" 2>/dev/null) || echo "(couldn't ask)"
+        echo "== SeAT database: biggest tables"
+        (cd "$HOME/seat-docker" && docker compose exec -T front php artisan tinker --execute="$q" 2>/dev/null | grep -v DEPRECATED) || echo "(couldn't ask)"
+        echo "== Container log files"
         for id in $(docker ps -aq); do
-            f=$(docker inspect --format '{{.LogPath}}' "$id" 2>/dev/null)
-            n=$(docker inspect --format '{{.Name}}' "$id" 2>/dev/null)
-            [ -n "$f" ] && printf '%s\t%s\n' "$(sudo -n du -sh "$f" 2>/dev/null | cut -f1 || echo '?')" "$n"
-        done | sort -rh | head -n 20
-        echo "== Log rotation set for containers: $(docker inspect --format '{{.HostConfig.LogConfig.Config}}' $(docker ps -q) 2>/dev/null | sort | uniq -c | tr '\n' ' ')"
-        echo "== System"
-        sudo -n du -xsh /var/log /var/log/journal /var/cache/apt /var/lib/snapd /var/lib/docker/containers /tmp 2>/dev/null || du -xsh /var/log /var/cache/apt /tmp 2>/dev/null
+            f=$(docker inspect --format '{{.LogPath}}' "$id" 2>/dev/null || true)
+            n=$(docker inspect --format '{{.Name}}' "$id" 2>/dev/null || true)
+            s=$( (sudo -n stat -c %s "$f" 2>/dev/null || stat -c %s "$f" 2>/dev/null) || echo "?")
+            echo "$s $n"
+        done | sort -rn | head -n 20 || true
+        echo "== Log options: $(docker inspect --format '{{.HostConfig.LogConfig.Type}} {{.HostConfig.LogConfig.Config}}' $(docker ps -q) 2>/dev/null | sort | uniq -c | tr '\n' ';' || true)"
         ;;
     disk-cleanup)
         # 7 Dec: safe clean-up only. Never touches databases (volumes), backups or running
