@@ -135,6 +135,20 @@ case "$ACTION" in
             } }
         ' 2>&1 | cut -c1-200
         ;;
+    seat-asset-routes)
+        # 19 Dec (read only): the Assets page's places with the mapper's routes, as Tsawind sees
+        # them: checks SeAT → mapper (bot key) works end to end.
+        cd "$HOME/seat-docker"
+        docker compose exec -T front php artisan tinker --execute='
+            $main = Seat\Eveapi\Models\Character\CharacterInfo::query()->where("name", "Tsawind")->value("character_id");
+            $u = Seat\Web\Models\User::query()->where("main_character_id", $main)->first(); auth()->login($u);
+            $t = microtime(true);
+            $d = app()->call([app(DevilsRage\Seat\Http\Controllers\AssetsController::class), "json"])->getData(true);
+            echo "assets.json in ", round(microtime(true) - $t, 1), " s; places: ", count($d["places"] ?? []), "; mapper: ", json_encode($d["mapper"] ?? null), PHP_EOL;
+            echo "with a route: ", collect($d["places"] ?? [])->filter(fn ($p) => $p["route"] !== null)->count(), "; watched: ", collect($d["places"] ?? [])->filter(fn ($p) => $p["watch"] !== null)->count(), PHP_EOL;
+            foreach (array_slice($d["places"] ?? [], 0, 8) as $p) { echo str_pad($p["name"], 14), " ", str_pad(round($p["value"] / 1e9, 1)."b", 8), " home=", $p["home"] ? "y" : "n", " from_home=", $p["route"]["from_home"] ?? "-", " exit=", json_encode($p["route"]["exit"] ?? null), " hub=", json_encode($p["route"]["hub"] ?? null), PHP_EOL; }
+        ' 2>&1 | grep -v DEPRECATED | tail -n 15
+        ;;
     seat-item-where)
         # Assets page (read only): where things in Daisy actually are, by structure / place and
         # location flag, and where the Organic Mortar Applicators sit.
@@ -781,7 +795,7 @@ case "$ACTION" in
         ;;
     *)
         echo "!! Unknown action: $ACTION"
-        echo "   Allowed: disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins"
+        echo "   Allowed: seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins"
         exit 2
         ;;
 esac
