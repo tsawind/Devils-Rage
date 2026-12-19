@@ -67,6 +67,14 @@
   a { color: inherit; }
   button, select, input { font: inherit; color: inherit; }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 18px 20px 40px; }
+  .pcbox { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; }
+  .pcbox summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .pc-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .pc-soon { font-size: 12px; margin-top: 6px; color: var(--warn); }
+  .pc-spies { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 6px; }
+  .pc-spies th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  .pc-spies td { padding: 5px 6px; border-bottom: 1px solid #222228; vertical-align: top; }
+  .pc-spies .breach { color: var(--warn); }
   .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
   .top h1 { font-size: 20px; font-weight: 600; margin: 0; }
   .muted { color: var(--muted); }
@@ -242,6 +250,7 @@
 </style>
 </head>
 <body>
+@include('devilsrage::partials.view-as', ['viewAs' => $viewAs ?? []])
 <div class="wrap">
 
   @if($done)
@@ -266,6 +275,26 @@
     <label title="Edit, archive or delete what's set up: each character's ticks, profiles and settings files, incognito characters and this PC's other characters"><input type="checkbox" id="opt-advanced"> Advanced editing / deleting</label>
     <span class="lvl-key" title="The ring on a portrait says how much that character shares"><span><i style="background:#3d8bfd"></i>Ally</span><span><i style="background:#a370f7"></i>Public</span><span><i style="background:var(--bad)"></i>Spy</span></span>
   </div>
+
+  {{-- 18 Dec (Tsa: one Your accounts page; the launcher scan and the spy signs belong on it): this
+       PC's EVE launcher summary and spy check, only in the app. The app reads them from this PC and
+       hands them to this page only; nothing here is sent to SeAT. --}}
+  <details class="pcbox" id="pc-box" open hidden>
+    <summary><b>This PC</b> <span class="muted" id="pc-line">asking the app…</span></summary>
+    <div class="pc-soon" id="pc-soon"></div>
+    <div class="pc-btns">
+      <button class="btn sm" type="button" data-pc="launcher-read" title="Reads every account's tabs in the EVE launcher (looks only: no clicks or keys in EVE)">Read the launcher</button>
+      <button class="btn sm" type="button" data-pc="check-updates">Check for app updates</button>
+      <button class="btn sm" type="button" data-pc="pc-intel">Refresh</button>
+      <label class="muted" style="font-size: 12px"><input type="checkbox" id="pc-spy-all"> Show every character on this PC</label>
+      <span class="muted" id="pc-said" style="font-size: 12px"></span>
+    </div>
+    <table class="pc-spies">
+      <thead><tr><th>Character</th><th>Account (launcher)</th><th>Corp</th><th>Signs</th><th></th></tr></thead>
+      <tbody id="pc-spy-rows"></tbody>
+    </table>
+    <div class="muted" style="font-size: 11px">Spy signs come only from this PC: the launcher (who flies for another corp, characters sharing an account with ones you know), SeAT / mapper logins and Local chat logs. Marking a spy stays on this PC.</div>
+  </details>
 
   @if($errors->any())
     <div class="errors">{{ $errors->first() }}</div>
@@ -1477,6 +1506,55 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
   }));
   const fixing = store.get('dr-fixing', sessionStorage);
   if (fixing && document.getElementById('panel-' + fixing)) runSteps(document.getElementById('panel-' + fixing));
+})();
+</script>
+
+<script>
+(() => {
+  // 18 Dec: the This PC box (see above). Only in the app, and not while an admin views as someone.
+  if (!window.__DEVILS_RAGE_APP__ || window.__DR_VIEW_AS__) return;
+  const box = document.getElementById('pc-box');
+  box.hidden = false;
+  const ask = (what) => { try { window.open('https://dr-app.invalid/' + what, '_blank'); } catch (e) {} };
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const ago = (s) => s == null ? 'never' : s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
+  let last = null;
+  const draw = () => {
+    if (!last) return;
+    const l = last.launcher || {};
+    $('pc-line').textContent = l.accounts
+      ? `EVE launcher read ${ago(l.read_secs_ago)}: ${l.accounts} accounts · ${l.omega} Omega · ${l.alpha} Alpha` + (l.plex ? ` · ${Number(l.plex).toLocaleString()} PLEX` : '')
+      : 'The EVE launcher hasn\'t been read on this PC yet (Read the launcher).';
+    const soon = l.soon || [];
+    $('pc-soon').textContent = soon.length ? 'Omega ending soon: ' + soon.map((a) => `${a.login} (${a.days_left} d)`).join(', ') : '';
+    const sp = last.spies || { rows: [] };
+    const all = $('pc-spy-all').checked;
+    const rows = (sp.rows || []).filter((x) => all || x.spy || (x.signs || []).length);
+    const body = $('pc-spy-rows'); body.innerHTML = '';
+    if (!rows.length) { const tr = el('tr'); const td = el('td', 'muted', 'No spy signs on this PC.'); td.colSpan = 5; tr.append(td); body.append(tr); }
+    rows.forEach((x) => {
+      const tr = el('tr');
+      const name = el('td'); name.append(el('b', null, x.name)); if (x.spy) name.append(el('span', 'chip bad', ' spy')); else if (!x.public) name.append(el('span', 'chip muted', ' incognito'));
+      tr.append(name);
+      tr.append(el('td', 'muted', x.account || '—'));
+      tr.append(el('td', null, x.corp ? x.corp + (x.sec ? ' (' + x.sec + ')' : '') : '—'));
+      const signs = el('td'); (x.signs || []).forEach((t) => signs.append(el('div', t.includes('breach') ? 'breach' : null, '• ' + t))); if (!(x.signs || []).length) signs.append(el('span', 'muted', 'none'));
+      if (x.seen_secs_ago != null) signs.append(el('div', 'muted', 'in Local ' + ago(x.seen_secs_ago)));
+      tr.append(signs);
+      const act = el('td'); const b = el('button', 'btn sm' + (x.spy ? '' : ' p'), x.spy ? 'Not a spy' : 'Mark as spy'); b.type = 'button';
+      b.addEventListener('click', () => { b.disabled = true; ask('pc-spy?name=' + encodeURIComponent(x.name) + '&on=' + (x.spy ? 0 : 1)); });
+      act.append(b); tr.append(act);
+      body.append(tr);
+    });
+  };
+  window.addEventListener('devils-rage-app:pc-intel', (e) => { last = e.detail || null; $('pc-said').textContent = (last && last.said) || ''; draw(); });
+  $('pc-spy-all').addEventListener('change', draw);
+  box.querySelectorAll('[data-pc]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.pc === 'launcher-read') $('pc-said').textContent = 'Reading the launcher (every account\'s tabs)…';
+    ask(b.dataset.pc);
+  }));
+  ask('pc-intel');
 })();
 </script>
 </body>

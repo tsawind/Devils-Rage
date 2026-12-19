@@ -56,11 +56,32 @@ class PiController extends Controller
 
     public function screen(Request $request, JitaPrices $jita, PiSkills $piSkills): View
     {
+        // 18 Dec: an admin can view the page as a member (read only, Services/ViewAs).
+        [$user, $viewing] = \DevilsRage\Seat\Services\ViewAs::user($request);
         $hub = array_key_exists((string) $request->query('hub'), JitaPrices::HUBS) ? (string) $request->query('hub') : 'jita';
+        // 18 Dec (Tsa: "The PI tab seems a little sluggish"): the page's numbers are kept 5 minutes
+        // per person, hub and tax, and made again at once when SeAT's colony data, a template, the
+        // alerts or Update now change anything (each is part of the key).
+        $ids = array_map('intval', $user->associatedCharacterIds());
+        $stamp = implode('|', [
+            (string) DB::table('character_planets')->whereIn('character_id', $ids)->max('updated_at'),
+            (string) StoredTemplate::query()->max('updated_at'),
+            (string) Cache::get('devilsrage:pi:bust:'.$user->id, 0),
+            (string) $this->taxPercent(),
+        ]);
+        $data = Cache::remember('devilsrage:pi:screen:'.$user->id.':'.$hub.':'.md5($stamp), 300, fn (): array => $this->screenData($request, $jita, $piSkills, $user, $hub));
+        $admin = \DevilsRage\Seat\Services\ViewAs::isAdmin(auth()->user());
+        $data['viewAs'] = ['admin' => $admin, 'viewing' => $viewing, 'user_id' => (int) $user->id, 'name' => $viewing ? (string) (DB::table('character_infos')->where('character_id', $user->main_character_id)->value('name') ?? $user->name) : '', 'members' => $admin ? \DevilsRage\Seat\Services\ViewAs::members() : []];
+
+        return view('devilsrage::pi.screen', $data);
+    }
+
+    /** The PI page's numbers for one person (see screen). */
+    private function screenData(Request $request, JitaPrices $jita, PiSkills $piSkills, User $user, string $hub): array
+    {
         $otherHub = $hub === 'jita' ? 'amarr' : 'jita';
         $taxPercent = $this->taxPercent();
         $taxRate = $taxPercent / 100;
-        $user = auth()->user();
         $ids = array_map('intval', $user->associatedCharacterIds());
         $data = new PiData();
         $planets = $data->planets($ids);
@@ -189,10 +210,10 @@ class PiController extends Controller
         $suggestions = $this->moneySuggestions($money, $totals, $skillRows, $perColony, $data, $jita, $hub, JitaPrices::HUBS[$otherHub]['name'], $taxRate, $alphaIds);
 
         $setting = AccountSetting::query()->find($user->id);
-        $leader = Gate::allows('devilsrage-leader');
+        $leader = app(\DevilsRage\Seat\Services\Leadership::class)->isLeader($user);
         $checked = DB::table('character_planets')->whereIn('character_id', $ids)->max('updated_at');
 
-        return view('devilsrage::pi.screen', [
+        return [
             'run' => $planner->run($characters),
             'colonies' => $colonies,
             'totals' => $totals,
@@ -221,7 +242,7 @@ class PiController extends Controller
             'options' => $this->setupOptions($colonies, $prices, $taxRate),
             'alphaIds' => $alphaIds,
             'loginAccounts' => $this->loginAccounts((int) $user->id),
-        ]);
+        ];
     }
 
     /**
@@ -724,6 +745,7 @@ class PiController extends Controller
         $setting = AccountSetting::query()->firstOrNew(['user_id' => auth()->id()]);
         $setting->fill(['pi_alerts' => $data['mode'], 'pi_alert_hour' => (int) $data['hour'], 'pi_timezone' => $data['timezone'] ?? $setting->pi_timezone]);
         $setting->save();
+        Cache::forever('devilsrage:pi:bust:'.$setting->user_id, now()->getTimestamp());
 
         return response()->json(['saved' => true]);
     }
@@ -740,6 +762,7 @@ class PiController extends Controller
         if (! Cache::add($key, true, now()->addMinutes(10))) {
             return response()->json(['queued' => 0, 'message' => 'Asked less than 10 minutes ago. EVE refreshes colonies about every 10 minutes.']);
         }
+        Cache::forever('devilsrage:pi:bust:'.$user->id, now()->getTimestamp());
         $ids = array_map('intval', $user->associatedCharacterIds());
         $queued = 0;
         foreach (RefreshToken::query()->whereIn('character_id', $ids)->get() as $token) {

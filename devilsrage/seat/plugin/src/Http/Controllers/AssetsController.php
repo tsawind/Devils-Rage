@@ -6,6 +6,7 @@ namespace DevilsRage\Seat\Http\Controllers;
 
 use DevilsRage\Seat\Models\AccountCharacter;
 use DevilsRage\Seat\Models\SkillPlan;
+use DevilsRage\Seat\Services\MapperRoutes;
 use DevilsRage\Seat\Services\Corporation;
 use DevilsRage\Seat\Skills\SkillCheck;
 use DevilsRage\Seat\Services\Leadership;
@@ -255,6 +256,7 @@ class AssetsController extends Controller
                 'm3' => round((! $row->is_singleton ? (float) ($packaged[$row->type_id] ?? $type->volume ?? 0) : (float) ($type->volume ?? 0)) * $qty, 1),
                 'packaged_m3' => round((float) ($packaged[$row->type_id] ?? $type->volume ?? 0) * $qty, 1),
                 'place' => (string) ($placeNames[$roots[$row->item_id]] ?? $roots[$row->item_id]),
+                'system' => (int) ($placeSystems[$roots[$row->item_id]] ?? 0),
                 'home' => $home !== null && (int) ($placeSystems[$roots[$row->item_id]] ?? 0) === (int) $home,
                 'in' => $holder !== null ? ($types->get($holder->type_id)->typeName ?? '') : '',
                 'flag' => (string) $row->location_flag,
@@ -375,6 +377,7 @@ class AssetsController extends Controller
                 'name' => $name,
                 'home' => $home !== null && (int) ($locations[$id] ?? 0) === (int) $home,
                 'system' => (string) ($systemNames[(int) ($locations[$id] ?? 0)] ?? ''),
+                'system_id' => (int) ($locations[$id] ?? 0),
                 'ship' => (string) ($ship->typeName ?? ''),
                 'ship_group' => (string) ($ship->groupName ?? ''),
                 'in_big_hull' => in_array($ship->groupName ?? '', self::BIG, true),
@@ -433,6 +436,7 @@ class AssetsController extends Controller
             $clones[] = [
                 'character' => (string) ($names[$clone->character_id] ?? $clone->character_id),
                 'place' => (string) $cName,
+                'system' => (int) $cSystem,
                 'home' => $home !== null && (int) $cSystem === (int) $home,
                 'name' => (string) ($clone->name ?? ''),
                 'implants' => count($implants),
@@ -457,6 +461,52 @@ class AssetsController extends Controller
             }
         }
         $myMode = $modes->get($user->id);
+
+        // 18 Dec (Tsa: a complete inventory: where everything is, on whom, near the wormholes or
+        // not, and how to move it to and from the trade hubs): every system the member keeps things,
+        // clones or characters in, with the mapper's routes from home and their Discord watches.
+        $places = [];
+        $touch = function (int $system) use (&$places, $home): void {
+            $places[$system] ??= ['id' => $system, 'value' => 0.0, 'items' => 0, 'ships' => 0, 'clones' => 0, 'pilots' => [], 'owners' => [], 'home' => $home !== null && $system === (int) $home];
+        };
+        foreach ($items as $item) {
+            if ($item['system'] <= 0) {
+                continue;
+            }
+            $touch($item['system']);
+            $places[$item['system']]['value'] += $item['value'];
+            $places[$item['system']]['items']++;
+            $places[$item['system']]['ships'] += $item['ship'] ? 1 : 0;
+            $places[$item['system']]['owners'][$item['owner']] = ($places[$item['system']]['owners'][$item['owner']] ?? 0) + $item['value'];
+        }
+        foreach ($clones as $clone) {
+            if ($clone['system'] > 0) {
+                $touch($clone['system']);
+                $places[$clone['system']]['clones']++;
+                $places[$clone['system']]['value'] += $clone['value'];
+            }
+        }
+        foreach ($pilots as $pilot) {
+            if ($pilot['system_id'] > 0) {
+                $touch($pilot['system_id']);
+                $places[$pilot['system_id']]['pilots'][] = $pilot['name'];
+            }
+        }
+        $routes = $places === [] ? null : app(MapperRoutes::class)->routes($characterIds, $homeName, array_keys($places));
+        $watched = collect($routes['watches'] ?? [])->keyBy('system');
+        $placeNamesBySystem = DB::table('mapDenormalize')->where('groupID', 5)->whereIn('itemID', array_keys($places))->get(['itemID', 'itemName', 'security'])->keyBy('itemID');
+        foreach ($places as $id => &$place) {
+            $route = $routes['systems'][(string) $id] ?? null;
+            $place['name'] = (string) ($route['name'] ?? $placeNamesBySystem->get($id)->itemName ?? $id);
+            $place['security'] = $route['security'] ?? (isset($placeNamesBySystem[$id]) ? round((float) $placeNamesBySystem[$id]->security, 1) : null);
+            $place['value'] = round($place['value']);
+            $place['route'] = $route;
+            $place['watch'] = $watched->has($id) ? (int) $watched->get($id)['max_jumps'] : null;
+            arsort($place['owners']);
+            $place['owners'] = array_keys($place['owners']);
+        }
+        unset($place);
+        usort($places, fn (array $a, array $b): int => [! $a['home'], -$a['value']] <=> [! $b['home'], -$b['value']]);
 
         return response()->json([
             'generated' => now()->toIso8601String(),
@@ -484,6 +534,8 @@ class AssetsController extends Controller
             'pilots' => $pilots,
             'clones' => $clones,
             'plans' => $plans,
+            'places' => $places,
+            'mapper' => $routes === null ? null : ['maps' => $routes['maps'] ?? [], 'exits' => $routes['exits'] ?? [], 'discord' => (bool) ($routes['discord'] ?? false)],
             'items' => array_slice($items, 0, 8000),
             'count' => count($items),
         ]);
@@ -523,6 +575,26 @@ class AssetsController extends Controller
         }
 
         return [$names, $systems, $systemNames + DB::table('mapDenormalize')->where('groupID', 5)->whereIn('itemID', DB::table('character_locations')->pluck('solar_system_id')->unique())->pluck('itemName', 'itemID')->all()];
+    }
+
+    /** 18 Dec: a Discord alert for one system's stuff on or off (the mapper's bot DMs it). */
+    public function watch(Request $request, MapperRoutes $mapper): JsonResponse
+    {
+        $data = $request->validate([
+            'system' => 'required|integer|min:1',
+            'on' => 'required|boolean',
+            'max_jumps' => 'nullable|integer|min:0|max:20',
+        ]);
+        $user = auth()->user();
+        $answer = $mapper->watch(array_map('intval', $user->associatedCharacterIds()), (string) ($request->input('home') ?: self::HOME), (int) $data['system'], (bool) $data['on'], (int) ($data['max_jumps'] ?? 5));
+        if ($answer === null) {
+            return response()->json(['message' => 'The mapper couldn\'t be asked. Try again in a minute.'], 503);
+        }
+        if (isset($answer['error'])) {
+            return response()->json(['message' => $answer['error']], 422);
+        }
+
+        return response()->json(['watches' => $answer['watches'] ?? [], 'message' => $data['on'] ? 'The bot DMs you when an exit opens near there.' : 'Alert off.']);
     }
 
     /** Set or clear a plan: scope "corp" (War / Being evicted, directors) or "me" (Vacation). */

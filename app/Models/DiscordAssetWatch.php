@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $user_id
  * @property int $map_id
+ * @property int|null $solarsystem_id one system's stuff only (Assets page); null = every system
  * @property int $max_jumps
  * @property bool $ships_only
  * @property-read string|CarbonImmutable $created_at
@@ -54,6 +55,7 @@ final class DiscordAssetWatch extends Model
     {
         return [
             'max_jumps' => 'integer',
+            'solarsystem_id' => 'integer',
             'ships_only' => 'boolean',
         ];
     }

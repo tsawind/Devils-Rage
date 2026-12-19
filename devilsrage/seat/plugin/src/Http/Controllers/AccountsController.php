@@ -9,6 +9,7 @@ use DevilsRage\Seat\Models\Account;
 use DevilsRage\Seat\Models\AccountCharacter;
 use DevilsRage\Seat\Models\AccountSetting;
 use DevilsRage\Seat\Models\LaunchGroup;
+use DevilsRage\Seat\Services\ViewAs;
 use DevilsRage\Seat\Services\Corporation;
 use DevilsRage\Seat\Services\Leadership;
 use DevilsRage\Seat\Services\LoginReturn;
@@ -258,8 +259,9 @@ class AccountsController extends Controller
      */
     public function screen(LoginStatus $logins): View
     {
-        $user = auth()->user();
-        $justLoggedIn = $this->justLoggedIn($user);
+        // 18 Dec: a SeAT admin can see a member's Your accounts as they do (read only, Services/ViewAs).
+        [$user, $viewing] = ViewAs::user(request());
+        $justLoggedIn = $viewing ? null : $this->justLoggedIn($user);
         $characters = CharacterInfo::query()
             ->whereIn('character_id', $user->associatedCharacterIds())
             ->orderBy('name')
@@ -297,7 +299,22 @@ class AccountsController extends Controller
             'accessGroups' => array_intersect_key(AccessScopes::GROUPS, AccessScopes::grouped($logins->requiredScopes())),
             'allScopes' => $logins->requiredScopes(),
             'whereabouts' => app(\DevilsRage\Seat\Services\Whereabouts::class)->of(array_map('intval', $assigned)),
+            'viewAs' => $this->viewAs($user, $viewing),
         ]);
+    }
+
+    /** The admin's View as picker for the page (partials/view-as). @return array<string, mixed> */
+    private function viewAs(User $user, bool $viewing): array
+    {
+        $admin = ViewAs::isAdmin(auth()->user());
+
+        return [
+            'admin' => $admin,
+            'viewing' => $viewing,
+            'user_id' => (int) $user->id,
+            'name' => $viewing ? (string) (CharacterInfo::query()->whereKey($user->main_character_id)->value('name') ?? $user->name) : '',
+            'members' => $admin ? ViewAs::members() : [],
+        ];
     }
 
     /**

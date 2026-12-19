@@ -88,6 +88,7 @@ Route::group([
     Route::get('launch-groups.json', [LaunchGroupsController::class, 'json'])->name('devilsrage.groups.json');
     Route::get('assets.json', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'json'])->name('devilsrage.assets.json');
     Route::post('assets/mode', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'mode'])->name('devilsrage.assets.mode');
+    Route::post('assets/watch', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'watch'])->name('devilsrage.assets.watch');
     Route::post('launch-groups/import', [LaunchGroupsController::class, 'import'])->name('devilsrage.groups.import');
     Route::post('launch-groups/app', [LaunchGroupsController::class, 'appSave'])->name('devilsrage.groups.app.save');
     Route::post('launch-groups/{launchGroup}/app-delete', [LaunchGroupsController::class, 'appDelete'])->name('devilsrage.groups.app.delete');
@@ -155,6 +156,7 @@ Route::group([
     // Assets (the app's Assets page, kept on the PC and refreshed with the key).
     Route::get('assets.json', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'json']);
     Route::post('assets/mode', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'mode']);
+    Route::post('assets/watch', [\DevilsRage\Seat\Http\Controllers\AssetsController::class, 'watch']);
     Route::get('files', [AppApiController::class, 'files']);
     Route::post('files', [AppApiController::class, 'startFile']);
     Route::post('files/{appFile}/chunk/{index}', [AppApiController::class, 'putChunk'])->whereNumber('appFile')->whereNumber('index');

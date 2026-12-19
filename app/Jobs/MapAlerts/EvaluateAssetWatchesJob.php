@@ -65,6 +65,10 @@ final class EvaluateAssetWatchesJob implements ShouldQueue
             return;
         }
 
+        if ($systems !== null && $watch->solarsystem_id !== null) {
+            // 18 Dec: a watch on one system's stuff (the app's Assets page).
+            $systems = array_values(array_filter($systems, fn (array $system): bool => (int) $system['system_id'] === $watch->solarsystem_id));
+        }
         $hits = $systems === null ? [] : $proximity->near([$placement->solarsystem_id], $systems, $watch->max_jumps);
         if ($hits === []) {
             return;
@@ -81,7 +85,7 @@ final class EvaluateAssetWatchesJob implements ShouldQueue
         $content = implode("\n", [
             sprintf('📦 New exit **%s** on **%s** is near your %s:', $placement->solarsystem->name, $placement->map->name, $watch->ships_only ? 'ships' : 'stuff'),
             ...$proximity->lines($hits, self::LINES),
-            '-# Stop these with `/assets stop`.',
+            $watch->solarsystem_id === null ? '-# Stop these with `/assets stop`.' : '-# Set on the app\'s Assets page (🔔 on the row). `/assets stop` stops every watch.',
         ]);
 
         try {

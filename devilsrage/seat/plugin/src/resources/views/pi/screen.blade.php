@@ -227,6 +227,7 @@
 </style>
 </head>
 <body>
+@include('devilsrage::partials.view-as', ['viewAs' => $viewAs ?? []])
 <div class="wrap">
   <div class="top">
     <h1>Planetary Interaction</h1>

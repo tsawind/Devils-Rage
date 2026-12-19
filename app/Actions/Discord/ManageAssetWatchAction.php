@@ -34,7 +34,7 @@ final readonly class ManageAssetWatchAction
         }
 
         DiscordAssetWatch::query()->updateOrCreate(
-            ['user_id' => $account->user_id, 'map_id' => $map->id],
+            ['user_id' => $account->user_id, 'map_id' => $map->id, 'solarsystem_id' => null],
             ['max_jumps' => $maxJumps, 'ships_only' => $shipsOnly],
         );
 
