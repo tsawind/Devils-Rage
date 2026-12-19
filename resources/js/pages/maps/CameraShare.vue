@@ -769,6 +769,9 @@ async function report(key: string, hit: THit): Promise<void> {
     const client = box.client ?? '';
     const open = incidents.get(client);
     const joins = open && Date.now() - open.startedAt < INCIDENT_MS;
+    // 19 Dec: a new incident goes to the app too: the client's watch session logs it and its
+    // instant replay is kept.
+    if (!joins && client) appSignal(`camera-hit?name=${encodeURIComponent(client)}&kind=${encodeURIComponent(hit.kind)}`);
     const send = (incidentId: number | null) =>
         jsonFetch<{ id: number }>(MapCameraEventController.store(run.id).url, 'POST', {
             kind: hit.kind,
