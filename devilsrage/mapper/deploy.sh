@@ -73,5 +73,7 @@ echo "== Migrating"
 "${C[@]}" exec -T scheduler php artisan schedule:clear-cache
 
 docker image prune -f >/dev/null
+# 19 Dec: the build leaves ~7 GB of cache behind (the disk sat at 5 GB free afterwards).
+docker builder prune -af >/dev/null 2>&1 || true
 echo "== PHP in the mapper: $("${C[@]}" exec -T app php -r 'echo PHP_VERSION;' 2>/dev/null || echo unknown)"
 echo "== Done. Free disk: $(free_gb) GB"
