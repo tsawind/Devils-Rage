@@ -68,8 +68,11 @@ final class Health
             'leaders' => $leaders,
             'expired' => array_map('strval', $expiredNames),
             'expired_count' => count($expiredIds),
+            // 23 Dec: jobs that failed only because ESI was in maintenance (EVE's downtime, longer on
+            // patch days: SeAT's status check fails every minute of it) aren't a problem: not counted.
             'failed_jobs' => Schema::hasTable('failed_jobs')
-                ? DB::table('failed_jobs')->where('failed_at', '>', Carbon::now()->subDay())->count()
+                ? DB::table('failed_jobs')->where('failed_at', '>', Carbon::now()->subDay())
+                    ->where('exception', 'not like', '%ESI is currently in maintenance mode%')->count()
                 : null,
         ];
     }
