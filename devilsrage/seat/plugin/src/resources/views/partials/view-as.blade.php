@@ -3,7 +3,7 @@
 @if(($viewAs['admin'] ?? false))
   <div id="dr-view-as" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:6px 10px;border-radius:8px;{{ ($viewAs['viewing'] ?? false) ? 'background:#2a1a08;border:1px solid #c98a2a' : 'border:1px solid #2c2c33' }}">
     <span style="font-size:13px">{{ ($viewAs['viewing'] ?? false) ? '👁 Viewing as '.$viewAs['name'].' (read only: nothing you click here is saved)' : '👁 View as' }}</span>
-    <select id="dr-view-as-pick" style="font-size:13px">
+    <select id="dr-view-as-pick" style="font-size:13px;background:#101014;color:#e2e2e8;border:1px solid #2c2c33;border-radius:6px;padding:2px 6px;color-scheme:dark">
       <option value="">Me</option>
       @foreach(($viewAs['members'] ?? []) as $id => $name)
         <option value="{{ $id }}" @selected(($viewAs['viewing'] ?? false) && (int) $viewAs['user_id'] === (int) $id)>{{ $name }}</option>

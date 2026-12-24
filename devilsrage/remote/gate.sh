@@ -727,6 +727,16 @@ case "$ACTION" in
         echo "mapper: $("${C[@]}" exec -T app sh -c 'du -sh storage/logs 2>/dev/null | cut -f1; ls storage/logs | wc -l' 2>/dev/null | paste -sd' ' -) (size, files)"
         echo "SeAT:   $(cd "$HOME/seat-docker" && docker compose exec -T front sh -c 'du -sh storage/logs 2>/dev/null | cut -f1; ls storage/logs | wc -l' 2>/dev/null | paste -sd' ' -) (size, files)"
         ;;
+    mapper-shrink-killmails)
+        # 24 Dec (Tsa: wormhole kills kept 60 days, was 100): purge now, then rebuild the table so
+        # the disk gets the space back (InnoDB keeps freed pages otherwise). Reads and writes
+        # carry on during the rebuild; it needs free space about the size of what's kept.
+        echo "== Free disk before: $(df -BG --output=avail / | tail -1 | tr -d ' G') GB"
+        cd "$STACK"
+        "${C[@]}" exec -T app php artisan app:purge-old-killmails
+        "${C[@]}" exec -T app php artisan tinker --execute='$t = microtime(true); DB::statement("OPTIMIZE TABLE killmails"); echo "rebuilt in ", round(microtime(true) - $t), " s", PHP_EOL; $x = DB::selectOne("SELECT ROUND((data_length+index_length)/1048576) AS mb, table_rows AS r FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = \"killmails\""); echo "killmails now ", $x->mb, " MB, ", $x->r, " rows", PHP_EOL;' 2>&1 | tail -n 3
+        echo "== Free disk after: $(df -BG --output=avail / | tail -1 | tr -d ' G') GB"
+        ;;
     disk-detail)
         # 19 Dec: where the rest of the disk went (read only): each Docker volume, the biggest
         # tables in the mapper's and SeAT's databases, each container's log file.
@@ -795,7 +805,7 @@ case "$ACTION" in
         ;;
     *)
         echo "!! Unknown action: $ACTION"
-        echo "   Allowed: seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins"
+        echo "   Allowed: mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins"
         exit 2
         ;;
 esac

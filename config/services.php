@@ -41,7 +41,7 @@ return [
 
         // Killmails older than this are skipped during ingestion and purged daily.
         // Devil's Rage: 100 days (threat analysis looks back 90); 2 years filled the VPS disk.
-        'max_age_days' => env('ZKILLBOARD_MAX_AGE_DAYS', 100),
+        'max_age_days' => env('ZKILLBOARD_MAX_AGE_DAYS', 60),
 
         // Devil's Rage: known-space kills (about 16k a day) are kept a week; only wormhole kills feed threat analysis.
         'kspace_max_age_days' => (int) env('ZKILLBOARD_KSPACE_MAX_AGE_DAYS', 7),

@@ -247,6 +247,9 @@
   .said-err { display: block; width: 100%; background: #3a1416; color: var(--bad); font-weight: 700; font-size: 15px; border-radius: 6px; padding: 8px 10px; margin-top: 6px; }
   .errors { background: #3a1416; color: var(--bad); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
   @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .row { grid-template-columns: 18px 30px minmax(0,1fr) 90px 80px; } .row select, .row .x { display: none; } }
+  /* 24 Dec (Tsa: dropdowns were grey on white, hard to read): every select and its list dark. */
+  select, select option { background: #101014; color: #e2e2e8; color-scheme: dark; }
+  select:disabled { color: #8a8a92; }
 </style>
 </head>
 <body>

@@ -224,6 +224,9 @@
   .corpgroup td { padding: 5px 10px; }
   [hidden] { display: none !important; }
   @media (max-width: 640px) { .tag { width: 76px; } .lines { grid-template-columns: 1fr; } }
+  /* 24 Dec (Tsa: dropdowns were grey on white, hard to read): every select and its list dark. */
+  select, select option { background: #101014; color: #e2e2e8; color-scheme: dark; }
+  select:disabled { color: #8a8a92; }
 </style>
 </head>
 <body>

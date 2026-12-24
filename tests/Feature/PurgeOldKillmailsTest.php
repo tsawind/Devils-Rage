@@ -6,7 +6,7 @@ use App\Models\Killmail;
 
 use function Pest\Laravel\artisan;
 
-it('keeps wormhole kills 100 days and known-space kills a week', function () {
+it('keeps wormhole kills 60 days and known-space kills a week', function () {
     $jita = makeSolarsystem(30000142);
     $wormhole = makeSolarsystem(31003990, -1.0, 'wormhole');
     $make = fn (int $id, int $system, int $daysAgo) => Killmail::query()->create([
