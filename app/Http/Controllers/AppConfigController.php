@@ -41,6 +41,8 @@ final class AppConfigController extends Controller
         return Inertia::render('app/Admin', [
             'config' => $this->config->current(),
             'features' => DesktopAppConfig::FEATURES,
+            // 24 Dec: who's on the app and who's in a browser, and for how long.
+            'platforms' => app(\App\Services\Presence\PlatformLog::class)->summary(),
         ]);
     }
 

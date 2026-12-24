@@ -1,4 +1,5 @@
 import MapPresenceController from '@/actions/App/Http/Controllers/MapPresenceController';
+import { desktopApp } from '@/lib/desktopApp';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 /**
@@ -20,10 +21,13 @@ function xsrfToken(): string {
 }
 
 function checkIn(mapSlug: string): void {
+    // 24 Dec: the platform (the app or a browser) goes along, for the app admins' log.
+    const app = desktopApp();
     fetch(MapPresenceController.store(mapSlug).url, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-XSRF-TOKEN': xsrfToken() },
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-XSRF-TOKEN': xsrfToken() },
+        body: JSON.stringify({ platform: app ? 'app' : 'browser', app_version: app?.version ?? null }),
     }).catch(() => undefined);
 }
 

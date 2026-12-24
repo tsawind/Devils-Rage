@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Models\Map;
 use App\Models\MapShareLink;
 use App\Models\User;
+use App\Services\Presence\PlatformLog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -36,6 +37,11 @@ final class MapPresenceController extends Controller
         $present = array_filter($present, fn (array $other): bool => $other['seen'] > $now - self::HERE_SECONDS);
         $present[$request->session()->getId()] = [...$entry, 'seen' => $now];
         Cache::put($key, $present, now()->addMinutes(10));
+        // 24 Dec: which platform (the app or a browser) and how long, for the app admins.
+        if ($user instanceof User && $entry['kind'] === 'pilot') {
+            $version = $request->input('app_version');
+            app(PlatformLog::class)->checkIn($user, $request->input('platform') === 'app' ? 'app' : 'browser', is_string($version) ? $version : null, $entry['main'] !== null && $entry['main'] !== $entry['name'] ? $entry['name'].' ('.$entry['main'].')' : $entry['name']);
+        }
 
         return response()->json(['ok' => true]);
     }
