@@ -536,7 +536,8 @@ class AssetsController extends Controller
             'plans' => $plans,
             'places' => $places,
             'mapper' => $routes === null ? null : ['maps' => $routes['maps'] ?? [], 'exits' => $routes['exits'] ?? [], 'discord' => (bool) ($routes['discord'] ?? false)],
-            'items' => array_slice($items, 0, 8000),
+            // Highest value first; 24 Dec: 8,000 left out half of a big pilot's stacks.
+            'items' => array_slice($items, 0, 30000),
             'count' => count($items),
         ]);
     }
