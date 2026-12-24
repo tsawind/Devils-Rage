@@ -293,7 +293,7 @@
       <thead><tr><th>Character</th><th>Account (launcher)</th><th>Corp</th><th>Signs</th><th></th></tr></thead>
       <tbody id="pc-spy-rows"></tbody>
     </table>
-    <div class="muted" style="font-size: 11px">Spy signs come only from this PC: the launcher (who flies for another corp, characters sharing an account with ones you know), SeAT / mapper logins and Local chat logs. Marking a spy stays on this PC.</div>
+    <div class="muted" style="font-size: 11px">Spy signs come only from this PC: the launcher (who flies for another corp, characters sharing an account with ones you know), SeAT / mapper logins and Local chat logs. What you pick here stays on this PC (a spy is hidden; full access / ally / public only take it off this list).</div>
   </details>
 
   @if($errors->any())
@@ -1530,7 +1530,8 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
     $('pc-soon').textContent = soon.length ? 'Omega ending soon: ' + soon.map((a) => `${a.login} (${a.days_left} d)`).join(', ') : '';
     const sp = last.spies || { rows: [] };
     const all = $('pc-spy-all').checked;
-    const rows = (sp.rows || []).filter((x) => all || x.spy || (x.signs || []).length);
+    // 24 Dec: rows decided as full access / ally / public drop out (still in "show every character").
+    const rows = (sp.rows || []).filter((x) => all || x.spy || ((x.signs || []).length && !x.level));
     const body = $('pc-spy-rows'); body.innerHTML = '';
     if (!rows.length) { const tr = el('tr'); const td = el('td', 'muted', 'No spy signs on this PC.'); td.colSpan = 5; tr.append(td); body.append(tr); }
     rows.forEach((x) => {
@@ -1542,8 +1543,12 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
       const signs = el('td'); (x.signs || []).forEach((t) => signs.append(el('div', t.includes('breach') ? 'breach' : null, '• ' + t))); if (!(x.signs || []).length) signs.append(el('span', 'muted', 'none'));
       if (x.seen_secs_ago != null) signs.append(el('div', 'muted', 'in Local ' + ago(x.seen_secs_ago)));
       tr.append(signs);
-      const act = el('td'); const b = el('button', 'btn sm' + (x.spy ? '' : ' p'), x.spy ? 'Not a spy' : 'Mark as spy'); b.type = 'button';
-      b.addEventListener('click', () => { b.disabled = true; ask('pc-spy?name=' + encodeURIComponent(x.name) + '&on=' + (x.spy ? 0 : 1)); });
+      // 24 Dec: spy, or one of ours with the access it would have. Marks on this PC only; sharing
+      // itself still follows each character's own access on Your accounts.
+      const act = el('td'); const b = el('select');
+      for (const [v, t] of [['', 'Not decided'], ['spy', '🕵 Spy (hidden)'], ['full', 'Devil: full access'], ['ally', 'Ally'], ['public', 'Public']]) { const o = el('option', null, t); o.value = v; b.append(o); }
+      b.value = x.spy ? 'spy' : (x.level || '');
+      b.addEventListener('change', () => { b.disabled = true; ask('pc-level?name=' + encodeURIComponent(x.name) + '&level=' + b.value); });
       act.append(b); tr.append(act);
       body.append(tr);
     });
