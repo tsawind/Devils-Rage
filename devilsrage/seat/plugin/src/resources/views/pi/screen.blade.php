@@ -261,6 +261,19 @@
 
   {{-- ============================== PI run ============================== --}}
   <section class="pane" id="pane-run" aria-label="PI run">
+    {{-- 24 Dec: 550 things on one page was daunting: the short run (only the restarts) comes first. --}}
+    @php
+      $runVisits = collect($run['characters'])->flatMap(fn ($c) => $c['visits']);
+      $restartVisits = $runVisits->filter(fn ($v) => collect($v['steps'])->contains('kind', 'restart'))->count();
+      $restartPilots = collect($run['characters'])->filter(fn ($c) => collect($c['visits'])->contains(fn ($v) => collect($v['steps'])->contains('kind', 'restart')))->count();
+    @endphp
+    <style>
+      #pane-run.quick .step:not([data-kind="restart"]), #pane-run.quick .planet:not([data-restart]), #pane-run.quick .char:not([data-restart]), #pane-run.quick .w, #pane-run.quick .full-only { display: none !important; }
+      #pane-run:not(.quick) .quick-only { display: none !important; }
+      #pane-run.quick .planet { display: flex; align-items: center; gap: 12px; padding-top: 6px; padding-bottom: 6px; }
+      #pane-run.quick .planet .ptitle { flex: 1; margin: 0; }
+      #pane-run.quick .planet .step { margin: 0; }
+    </style>
     @if($planetCount === 0)
       <div class="card hero">
         <div>
@@ -283,7 +296,9 @@
       <div class="card hero">
         <div class="grow">
           <div class="label">Your next PI run</div>
-          <div class="big">{{ $stepCount }} {{ $stepCount === 1 ? 'thing' : 'things' }} on {{ count($run['characters']) }} {{ count($run['characters']) === 1 ? 'character' : 'characters' }} · about {{ $run['minutes'] }} min</div>
+          <div class="big quick-only">Restart {{ $restartVisits }} {{ $restartVisits === 1 ? 'planet' : 'planets' }} on {{ $restartPilots }} {{ $restartPilots === 1 ? 'character' : 'characters' }}</div>
+          <div class="muted quick-only">That's the whole job: open the planet, Restart Extraction, next. Everything else can wait.</div>
+          <div class="big full-only">{{ $stepCount }} {{ $stepCount === 1 ? 'thing' : 'things' }} on {{ count($run['characters']) }} {{ count($run['characters']) === 1 ? 'character' : 'characters' }} · about {{ $run['minutes'] }} min</div>
           @if(! empty($run['next_reset']))
             <div class="muted small">Restarted now, everyone here next stops around <span data-ts="{{ $run['next_reset'] }}" data-fmt="clock"></span>: that's your next reset.</div>
           @endif
@@ -293,27 +308,28 @@
             <div class="muted">Something has already stopped, so the sooner the better.</div>
           @endif
         </div>
+        <button type="button" class="btn" id="run-mode" data-restarts="{{ $restartVisits }}" title="The short run lists only the extractors to restart. Everything adds moving heads, balancing, hauling and routes.">Show everything</button>
         <button type="button" class="btn p" id="parsec" hidden title="Opens Parsec on this PC and connects to your EVE computer. You still do everything in EVE yourself.">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Connect to my EVE PC (Parsec)
         </button>
       </div>
 
-      @include('devilsrage::pi.money')
+      <div class="full-only">@include('devilsrage::pi.money')</div>
 
       @foreach($run['characters'] as $i => $c)
-        <section class="card char">
+        <section class="card char" @if(collect($c['visits'])->contains(fn ($v) => collect($v['steps'])->contains('kind', 'restart'))) data-restart @endif>
           <div class="head">
             <span class="num">{{ $i + 1 }}</span>
             <img class="pic" src="https://images.evetech.net/characters/{{ $c['character_id'] }}/portrait?size=64" alt="">
             <b>Log in {{ $c['name'] }}</b>@if(! empty($c['align'])) <span class="chip muted" title="Not due yet, but it would stop well before your next reset">early, to line up</span>@endif
             <span class="grow"></span>
-            <span class="muted small">{{ count($c['visits']) }} {{ count($c['visits']) === 1 ? 'planet' : 'planets' }} · about {{ $c['minutes'] }} min</span>
+            <span class="muted small full-only">{{ count($c['visits']) }} {{ count($c['visits']) === 1 ? 'planet' : 'planets' }} · about {{ $c['minutes'] }} min</span>
           </div>
           @foreach($c['visits'] as $v)
             @php
               $info = $v['planet'];
             @endphp
-            <div class="planet">
+            <div class="planet" @if(collect($v['steps'])->contains('kind', 'restart')) data-restart @endif>
               <div class="ptitle">
                 <b>{{ $info['planet']['name'] }}</b>
                 <span class="muted small">{{ $setup($info) }}</span>
@@ -321,7 +337,7 @@
                 <button type="button" class="btn sm" data-copy="{{ $info['planet']['name'] }}">Copy planet name</button>
               </div>
               @foreach($v['steps'] as $step)
-                <div class="step">
+                <div class="step" data-kind="{{ $step['kind'] }}">
                   <span class="tag {{ $kindClass[$step['kind']] ?? 'muted' }}">{{ $kindLabel[$step['kind']] ?? $step['kind'] }}</span>
                   <div class="grow">
                     <div class="t">{{ $step['title'] }}</div>
@@ -358,6 +374,23 @@
       @endforeach
     @endif
 
+    <script>
+      (() => {
+        const pane = document.getElementById('pane-run'), button = document.getElementById('run-mode');
+        if (!button) return;
+        const read = () => { try { return localStorage.getItem('dr.pi.run'); } catch (e) { return null; } };
+        const show = (quick) => { pane.classList.toggle('quick', quick); button.textContent = quick ? 'Show everything' : 'Just the restarts'; };
+        // Nothing to restart: the short run would be empty.
+        if (+button.dataset.restarts === 0) { button.hidden = true; return; }
+        show(read() !== 'full');
+        button.addEventListener('click', () => {
+          const quick = !pane.classList.contains('quick');
+          show(quick);
+          try { localStorage.setItem('dr.pi.run', quick ? 'quick' : 'full'); } catch (e) {}
+        });
+      })();
+    </script>
+
     @foreach($run['clear'] as $c)
       <div class="card clear">
         <b>{{ $c['name'] }}</b>
@@ -369,7 +402,7 @@
     @endforeach
 
     @if($planetCount > 0)
-      <p class="note">Extractor stop times come straight from EVE. "Balance" compares each raw line with what its basic factories use (3,000 every 30 minutes each) and only appears when a factory line goes short. "Move heads" compares with earlier programs on the same spot, which we start recording now, so it needs a restart or two before it can say anything. "Piling up" / "Running low" watch the raw storage between extractor and factories (compared with the time before the colony was opened). "Launch" means the launchpad fits in the customs office, so no hauler is needed. Storage is as of the last time the planet was opened in game.</p>
+      <p class="note full-only">Extractor stop times come straight from EVE. "Balance" compares each raw line with what its basic factories use (3,000 every 30 minutes each) and only appears when a factory line goes short. "Move heads" compares with earlier programs on the same spot, which we start recording now, so it needs a restart or two before it can say anything. "Piling up" / "Running low" watch the raw storage between extractor and factories (compared with the time before the colony was opened). "Launch" means the launchpad fits in the customs office, so no hauler is needed. Storage is as of the last time the planet was opened in game.</p>
     @endif
   </section>
 
