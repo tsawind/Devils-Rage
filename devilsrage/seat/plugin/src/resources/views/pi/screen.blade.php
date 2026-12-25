@@ -849,8 +849,11 @@
     window.addEventListener('devils-rage-app:pi-plan', (e) => {
       const plan = e.detail || {};
       const away = new Map((plan.away || []).map(([n, w]) => [n.toLowerCase(), w]));
+      // 24 Dec: Alpha accounts (from the last launcher read): no PI, and no logging in beside others.
+      const alpha = new Map((plan.alpha || []).map(([n, a]) => [n.toLowerCase(), a]));
+      const alphaOf = (names) => names.filter((n) => alpha.has(n.toLowerCase()));
       const awayOf = (names) => names.filter((n) => away.has(n.toLowerCase()));
-      const chip = (n, extra) => '<span class="chip' + (away.has(n.toLowerCase()) ? ' bad' : ' muted') + '"' + (away.has(n.toLowerCase()) ? ' title="In space: ' + esc(away.get(n.toLowerCase())) + '"' : '') + '>' + (away.has(n.toLowerCase()) ? '🚀 ' : '') + esc(n) + (extra || '') + '</span>';
+      const chip = (n, extra) => '<span class="chip' + (away.has(n.toLowerCase()) ? ' bad' : ' muted') + '"' + (away.has(n.toLowerCase()) ? ' title="In space: ' + esc(away.get(n.toLowerCase())) + '"' : '') + '>' + (away.has(n.toLowerCase()) ? '🚀 ' : '') + esc(n) + (alpha.has(n.toLowerCase()) ? ' <b style="color:#e8c25a" title="Account ' + esc(alpha.get(n.toLowerCase())) + ' is Alpha: no PI, and it cannot log in beside your other clients">α Alpha</b>' : '') + (extra || '') + '</span>';
       planHost.innerHTML = '';
       const groups = plan.groups || [], alone = plan.alone || [];
       if (!groups.length && !alone.length) {
@@ -862,14 +865,17 @@
         const row = document.createElement('div');
         row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center';
         const risky = awayOf([...g.due, ...g.also]);
+        const alphas = alphaOf([...g.due, ...g.also]);
         row.innerHTML = '<button type="button" class="login-char">▶ Launch ' + esc(g.name) + '</button> due: ' + g.due.map((n) => chip(n)).join(' ')
           + (g.also.length ? ' <span class="muted small">also logs in:</span> ' + g.also.map((n) => chip(n)).join(' ') : '')
           + (g.in_game.length ? ' <span class="muted small">already in game: ' + g.in_game.map(esc).join(', ') + '</span>' : '');
         const b = row.querySelector('button');
         b.addEventListener('click', () => {
-          if (risky.length && !b.classList.contains('armed')) {
+          if ((risky.length || alphas.length) && !b.classList.contains('armed')) {
             b.classList.add('armed');
-            planSaid.textContent = '⚠ ' + g.name + ' logs in ' + risky.map((n) => n + ' (' + away.get(n.toLowerCase()) + ')').join(', ') + ': IN SPACE as SeAT last saw. Click again to launch it anyway.';
+            const alphaText = alphas.length ? '⚠ ' + alphas.map((n) => n + ' (' + alpha.get(n.toLowerCase()) + ')').join(', ') + ': Alpha, so no PI, and the login will be refused beside your other clients. ' : '';
+            if (!risky.length) { planSaid.textContent = alphaText + 'Click again to launch ' + g.name + ' anyway.'; setTimeout(() => b.classList.remove('armed'), 6000); return; }
+            planSaid.textContent = alphaText + '⚠ ' + g.name + ' logs in ' + risky.map((n) => n + ' (' + away.get(n.toLowerCase()) + ')').join(', ') + ': IN SPACE as SeAT last saw. Click again to launch it anyway.';
             setTimeout(() => b.classList.remove('armed'), 6000);
             return;
           }
