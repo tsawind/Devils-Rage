@@ -800,6 +800,18 @@ case "$ACTION" in
             echo 'types '.DB::table('types')->count().', systems '.DB::table('solarsystems')->count().PHP_EOL;
         " 2>&1 | cut -c1-200
         ;;
+    mapper-sde-update)
+        # EVE's newest static data into the mapper's database (renames, new ships, masses, gates).
+        # Backup first; rows are added or updated, never removed. The mapper stays up. The map's own
+        # search and route files come with the image (deploy-mapper).
+        [ "$(df --output=avail -BG / | tail -1 | tr -dc '0-9')" -ge 5 ] || { echo "!! Less than 5 GB free: not started."; exit 1; }
+        bash "$REPO/devilsrage/backup.sh" >/dev/null && ls -lt --time-style=+%Y-%m-%dT%H:%M "$HOME/backups/nightly" | awk 'NR==2 {print "== Backup:", $6, $5, $7}'
+        cd "$STACK"
+        "${C[@]}" exec -T app php artisan sde:download --no-interaction 2>&1 | grep -iE 'build|success|fail|error' | tail -5
+        "${C[@]}" exec -T app php -d memory_limit=1G artisan sde:seed --no-interaction 2>&1 | tail -40 | cut -c1-160
+        "${C[@]}" exec -T app sh -c 'rm -f storage/app/private/sde/sde.zip'
+        df -h / | tail -1
+        ;;
     deploy-seat)
         bash "$REPO/devilsrage/seat/deploy.sh"
         ;;
@@ -817,7 +829,7 @@ case "$ACTION" in
         ;;
     *)
         echo "!! Unknown action: $ACTION"
-        echo "   Allowed: mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, mapper-sde"
+        echo "   Allowed: mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, mapper-sde, mapper-sde-update"
         exit 2
         ;;
 esac
