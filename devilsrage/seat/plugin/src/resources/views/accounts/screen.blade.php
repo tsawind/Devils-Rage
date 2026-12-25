@@ -982,7 +982,11 @@
       }
       const om = document.querySelector(`.acct[data-id="${panel.dataset.id}"] .om`);
       const tier = String(i.tier || '').toLowerCase();
-      const when = i.at ? ' (EVE said so at its last login, ' + new Date(i.at * 1000).toISOString().slice(0, 10) + ')' : ' (EVE said so at its last login)';
+      const said = i.from_launcher ? 'the launcher said so' : 'EVE said so at its last login';
+      const when = i.at ? ` (${said}, ` + new Date(i.at * 1000).toISOString().slice(0, 10) + ')' : ` (${said})`;
+      // The account's own badge: "Omega ?" only means SeAT has no date; this PC knows better.
+      const badge = [...panel.querySelectorAll('.phead .badge')].find((b) => b.textContent.trim() === 'Omega ?');
+      if (badge && (tier.includes('alpha') || tier.includes('omega'))) { badge.textContent = tier.includes('alpha') ? 'Alpha' : 'Omega'; badge.title = badge.textContent + when; }
       if (om && tier.includes('alpha')) { om.textContent = 'α'; om.className = 'om alpha'; om.title = 'Alpha' + when; om.closest('.acct')?.classList.add('is-alpha'); }
       else if (om && tier.includes('omega') && (om.textContent.trim() === 'Ω ?' || om.textContent.trim() === '')) { om.textContent = 'Ω'; om.className = 'om om'; om.title = 'Omega' + when + '; enter its end date under Omega, MCT, PLEX for the days left'; om.closest('.acct')?.classList.remove('is-alpha'); }
     }
