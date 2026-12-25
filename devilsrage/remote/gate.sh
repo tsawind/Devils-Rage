@@ -794,6 +794,7 @@ case "$ACTION" in
         echo "== How the image gets it"
         grep -rnE "sde|static-data" dockerfiles docker-compose*.yml 2>/dev/null | cut -c1-200 | head -20
         "${C[@]}" exec -T app sh -c 'ls -la --time-style=long-iso resources/static 2>/dev/null | head; find storage -maxdepth 5 -iname "_sde.jsonl" -exec cat {} \; 2>/dev/null | head -3; find storage -maxdepth 5 -name "types.jsonl" -exec ls -la --time-style=long-iso {} \;' || true
+        "${C[@]}" exec -T app sh -c 'for n in Arzad Starkman; do echo "map files: $n $(grep -oE "\"$n\"" resources/static/solarsystems.json | wc -l)"; done'
         "${C[@]}" exec -T app php artisan tinker --execute="
             foreach (DB::table('types')->whereIn('name', ['Vargur', 'Paladin', 'Golem', 'Kronos', 'Naglfar', 'Naglfar Fleet Issue', 'Devoter', 'Claymore', 'Oracle Navy Issue'])->get(['id', 'name', 'mass', 'updated_at']) as \$t) { echo \$t->id.' '.\$t->name.' '.number_format((float) \$t->mass).' '.\$t->updated_at.PHP_EOL; }
             foreach (DB::table('solarsystems')->whereIn('name', ['Arzad', 'Starkman', 'Renyn', 'Jufvitte', 'Ienakkamon', 'T-LIWS'])->get(['id', 'name']) as \$s) { echo \$s->id.' '.\$s->name.PHP_EOL; }
