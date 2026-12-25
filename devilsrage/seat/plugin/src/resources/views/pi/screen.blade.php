@@ -853,7 +853,7 @@
       const alpha = new Map((plan.alpha || []).map(([n, a]) => [n.toLowerCase(), a]));
       const alphaOf = (names) => names.filter((n) => alpha.has(n.toLowerCase()));
       const awayOf = (names) => names.filter((n) => away.has(n.toLowerCase()));
-      const chip = (n, extra) => '<span class="chip' + (away.has(n.toLowerCase()) ? ' bad' : ' muted') + '"' + (away.has(n.toLowerCase()) ? ' title="In space: ' + esc(away.get(n.toLowerCase())) + '"' : '') + '>' + (away.has(n.toLowerCase()) ? '🚀 ' : '') + esc(n) + (alpha.has(n.toLowerCase()) ? ' <b style="color:#e8c25a" title="Account ' + esc(alpha.get(n.toLowerCase())) + ' is Alpha: no PI, and it cannot log in beside your other clients">α Alpha</b>' : '') + (extra || '') + '</span>';
+      const chip = (n, extra) => '<span class="chip' + (away.has(n.toLowerCase()) ? ' bad' : ' muted') + '"' + (away.has(n.toLowerCase()) ? ' title="In space: ' + esc(away.get(n.toLowerCase())) + '"' : '') + '>' + (away.has(n.toLowerCase()) ? '🚀 ' : '') + esc(n) + (alpha.has(n.toLowerCase()) ? ' <b style="color:#e8c25a" title="Account ' + esc(alpha.get(n.toLowerCase())) + ' is Alpha: no PI, and while it is logged in none of your other clients can log in">α Alpha</b>' : '') + (extra || '') + '</span>';
       planHost.innerHTML = '';
       const groups = plan.groups || [], alone = plan.alone || [];
       if (!groups.length && !alone.length) {
@@ -873,7 +873,7 @@
         b.addEventListener('click', () => {
           if ((risky.length || alphas.length) && !b.classList.contains('armed')) {
             b.classList.add('armed');
-            const alphaText = alphas.length ? '⚠ ' + alphas.map((n) => n + ' (' + alpha.get(n.toLowerCase()) + ')').join(', ') + ': Alpha, so no PI, and the login will be refused beside your other clients. ' : '';
+            const alphaText = alphas.length ? '⚠ ' + alphas.map((n) => n + ' (' + alpha.get(n.toLowerCase()) + ')').join(', ') + ': Alpha, so no PI. If it gets in first, NOBODY else in the group can log in. Take it out of ' + g.name + ' in the EVE launcher first. ' : '';
             if (!risky.length) { planSaid.textContent = alphaText + 'Click again to launch ' + g.name + ' anyway.'; setTimeout(() => b.classList.remove('armed'), 6000); return; }
             planSaid.textContent = alphaText + '⚠ ' + g.name + ' logs in ' + risky.map((n) => n + ' (' + away.get(n.toLowerCase()) + ')').join(', ') + ': IN SPACE as SeAT last saw. Click again to launch it anyway.';
             setTimeout(() => b.classList.remove('armed'), 6000);
