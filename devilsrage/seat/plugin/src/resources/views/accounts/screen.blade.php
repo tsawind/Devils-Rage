@@ -1539,7 +1539,12 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
     const all = $('pc-spy-all').checked;
     // 24 Dec: rows decided as full access / ally / public drop out (still in "show every character").
     const rows = (sp.rows || []).filter((x) => all || x.spy || ((x.signs || []).length && !x.level));
+    const found = sp.rows || [];
     const body = $('pc-spy-rows'); body.innerHTML = '';
+    if (found.length) {
+      const spies = found.filter((x) => x.spy).length, decided = found.filter((x) => !x.spy && x.level).length;
+      const tr = el('tr'); const td = el('td', 'muted', `${found.length} characters found on this PC: ${spies} marked as spies, ${decided} decided as something else, ${rows.length} shown below.`); td.colSpan = 5; tr.append(td); body.append(tr);
+    }
     if (!rows.length) { const tr = el('tr'); const td = el('td', 'muted', 'No spy signs on this PC.'); td.colSpan = 5; tr.append(td); body.append(tr); }
     rows.forEach((x) => {
       const tr = el('tr');
