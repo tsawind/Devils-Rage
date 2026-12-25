@@ -788,6 +788,18 @@ case "$ACTION" in
             echo '== Jumps noticed (newest last)'.PHP_EOL.implode(PHP_EOL, array_slice(App\Support\LocationTiming::lines(App\Support\LocationTiming::MOVES), -25)).PHP_EOL;
         " 2>&1 | cut -c1-200
         ;;
+    mapper-sde)
+        # How new the mapper's EVE data is (renamed systems, ship masses, new gates). Reads only.
+        cd "$STACK"
+        echo "== How the image gets it"
+        grep -rnE "sde|static-data" dockerfiles docker-compose*.yml 2>/dev/null | cut -c1-200 | head -20
+        "${C[@]}" exec -T app sh -c 'ls -la --time-style=long-iso resources/static 2>/dev/null | head; find storage -maxdepth 5 -iname "_sde.jsonl" -exec cat {} \; 2>/dev/null | head -3; find storage -maxdepth 5 -name "types.jsonl" -exec ls -la --time-style=long-iso {} \;' || true
+        "${C[@]}" exec -T app php artisan tinker --execute="
+            foreach (DB::table('types')->whereIn('name', ['Vargur', 'Paladin', 'Golem', 'Kronos', 'Naglfar', 'Naglfar Fleet Issue', 'Devoter', 'Claymore', 'Oracle Navy Issue'])->get(['id', 'name', 'mass', 'updated_at']) as \$t) { echo \$t->id.' '.\$t->name.' '.number_format((float) \$t->mass).' '.\$t->updated_at.PHP_EOL; }
+            foreach (DB::table('solarsystems')->whereIn('name', ['Arzad', 'Starkman', 'Renyn', 'Jufvitte', 'Ienakkamon', 'T-LIWS'])->get(['id', 'name']) as \$s) { echo \$s->id.' '.\$s->name.PHP_EOL; }
+            echo 'types '.DB::table('types')->count().', systems '.DB::table('solarsystems')->count().PHP_EOL;
+        " 2>&1 | cut -c1-200
+        ;;
     deploy-seat)
         bash "$REPO/devilsrage/seat/deploy.sh"
         ;;
@@ -805,7 +817,7 @@ case "$ACTION" in
         ;;
     *)
         echo "!! Unknown action: $ACTION"
-        echo "   Allowed: mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins"
+        echo "   Allowed: mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, mapper-sde"
         exit 2
         ;;
 esac
