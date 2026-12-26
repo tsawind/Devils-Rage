@@ -293,6 +293,7 @@
       <label class="muted" style="font-size: 12px"><input type="checkbox" id="pc-spy-all"> Show every character on this PC</label>
       <span class="muted" id="pc-said" style="font-size: 12px"></span>
     </div>
+    <div id="pc-bulk" hidden style="margin: 4px 0 8px; font-size: 12.5px"></div>
     <table class="pc-spies">
       <thead><tr><th>Character</th><th>Account (launcher)</th><th>Corp</th><th>Signs</th><th></th></tr></thead>
       <tbody id="pc-spy-rows"></tbody>
@@ -1551,6 +1552,22 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const ago = (s) => s == null ? 'never' : s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago';
   let last = null;
+  // 26 Dec: every character SeAT and the mapper don't know, marked in one go (asks first).
+  const drawBulk = (names) => {
+    const box = $('pc-bulk'); box.innerHTML = ''; box.hidden = names.length < 2;
+    if (box.hidden) return;
+    const start = el('button', 'btn sm', `🕵 Mark all ${names.length} unknown characters as spies`); start.type = 'button';
+    start.title = 'Everyone on these launcher accounts that SeAT and the mapper don\'t know. Marks on this PC only.';
+    start.addEventListener('click', () => {
+      box.innerHTML = '';
+      box.append(el('div', null, `Mark these ${names.length} as spies on this PC? ${names.join(', ')}`));
+      const yes = el('button', 'btn sm p', 'Mark them'), no = el('button', 'btn sm', 'Cancel'); yes.type = no.type = 'button';
+      yes.addEventListener('click', () => { yes.disabled = no.disabled = true; ask('pc-spies-all'); });
+      no.addEventListener('click', () => drawBulk(names));
+      box.append(yes, document.createTextNode(' '), no);
+    });
+    box.append(start);
+  };
   const draw = () => {
     if (!last) return;
     const l = last.launcher || {};
@@ -1561,15 +1578,17 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
     $('pc-soon').textContent = soon.length ? 'Omega ending soon: ' + soon.map((a) => `${a.login} (${a.days_left} d)`).join(', ') : '';
     const sp = last.spies || { rows: [] };
     const all = $('pc-spy-all').checked;
-    // 24 Dec: rows decided as full access / ally / public drop out (still in "show every character").
-    const rows = (sp.rows || []).filter((x) => all || x.spy || ((x.signs || []).length && !x.level));
+    // Decided rows drop out, spies too (26 Dec: 32 of them pushed the accounts down the page; they
+    // show on their accounts). All of them are still in "show every character".
+    const rows = (sp.rows || []).filter((x) => all || ((x.signs || []).length && !x.level && !x.spy));
+    drawBulk((sp.rows || []).filter((x) => x.bulk).map((x) => x.name));
     const found = sp.rows || [];
     const body = $('pc-spy-rows'); body.innerHTML = '';
     if (found.length) {
       const spies = found.filter((x) => x.spy).length, decided = found.filter((x) => !x.spy && x.level).length;
-      const tr = el('tr'); const td = el('td', 'muted', `${found.length} characters found on this PC: ${spies} marked as spies, ${decided} decided as something else, ${rows.length} shown below.`); td.colSpan = 5; tr.append(td); body.append(tr);
+      const tr = el('tr'); const td = el('td', 'muted', `${found.length} characters found on this PC: ${spies} marked as spies, ${decided} decided as something else, ${rows.length} shown below.${!all && spies + decided ? ' Tick "Show every character" to see or change the decided ones.' : ''}`); td.colSpan = 5; tr.append(td); body.append(tr);
     }
-    if (!rows.length) { const tr = el('tr'); const td = el('td', 'muted', 'No spy signs on this PC.'); td.colSpan = 5; tr.append(td); body.append(tr); }
+    if (!rows.length) { const tr = el('tr'); const td = el('td', 'muted', 'Nothing left to decide.'); td.colSpan = 5; tr.append(td); body.append(tr); }
     rows.forEach((x) => {
       const tr = el('tr');
       const name = el('td'); name.append(el('b', null, x.name)); if (x.spy) name.append(el('span', 'chip bad', ' spy')); else if (!x.public) name.append(el('span', 'chip muted', ' incognito'));
