@@ -185,7 +185,8 @@
   .incog-box { grid-column: 4 / -1; display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
   .incog-box input { accent-color: #8a8a92; }
   .pic.ghost { filter: grayscale(1); opacity: .5; }
-  body:not(.advanced) #pc-only, body:not(.advanced) .row.incog, body:not(.advanced) .incog-toggle, body:not(.advanced) details.profs .prow button { display: none !important; }
+  .pic.ghost.spy { outline: 2px solid var(--bad); outline-offset: 1px; opacity: .75; }
+  body:not(.advanced) #pc-only, body:not(.advanced) .row.incog .incog-box, body:not(.advanced) .incog-toggle, body:not(.advanced) details.profs .prow button { display: none !important; }
   #pc-only { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
   #pc-only h4 { margin: 4px 0 0; font-size: 11px; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); font-weight: 600; }
   .acct.pc { border-style: dashed; opacity: .8; }
@@ -754,22 +755,45 @@
   }
 
   const guessed = new Set();
+  const unsure = new Set(); // read from the launcher's row, but the name could be two characters
+  let spySet = new Set();   // names marked as spies on this PC (lower case)
   function incognitoRow(id, name, accountPanels) {
     const row = document.createElement('div');
     row.className = 'row incog';
     row.dataset.char = id;
     row.innerHTML = `<span></span><img class="pic" src="${portrait(id)}" alt="" loading="lazy"><span class="cn" title="On this PC only">${esc(name || 'Character ' + id)} <span class="muted" style="font-size: 11px">· incognito${guessed.has(id) ? ' · placed from its profile folder' : ''}</span></span>`;
-    shareBox(row, name, accountPanels);
+    row.dataset.name = name || '';
+    if (unsure.has(id)) row.querySelector('.cn .muted').textContent += ' · check the name: the launcher runs names together';
+    // A spy has no "share it with the corp" tick.
+    if (spySet.has(String(name || '').toLowerCase())) markSpy(row, true); else shareBox(row, name, accountPanels);
     return row;
   }
 
-  function ghostOnTile(tile, id) {
+  // 26 Dec: a spy on its account: said so, no way to share it from here (the spy check changes it).
+  function markSpy(row, on) {
+    const note = row.querySelector('.cn .muted');
+    if (note) note.textContent = note.textContent.replace(/· (incognito|🕵 spy, this PC only)/, on ? '· 🕵 spy, this PC only' : '· incognito');
+    if (on) row.querySelector('.incog-box')?.remove();
+    document.querySelectorAll('.pic.ghost').forEach((i) => { if (i.dataset.char !== row.dataset.char) return; i.classList.toggle('spy', on); i.title = i.title.replace(/· (spy|incognito),/, on ? '· spy,' : '· incognito,'); });
+  }
+  window.addEventListener('devils-rage-app:pc-intel', (e) => {
+    const rows = e.detail?.spies?.rows;
+    if (!rows) return;
+    spySet = new Set(rows.filter((x) => x.spy).map((x) => String(x.name).toLowerCase()));
+    document.querySelectorAll('.row.incog[data-name]').forEach((row) => markSpy(row, spySet.has(row.dataset.name.toLowerCase())));
+  });
+
+  function ghostOnTile(tile, id, name) {
     const empty = tile?.querySelector('.pic.empty');
     if (!empty) return;
     const img = document.createElement('img');
     img.className = 'pic ghost';
     img.src = portrait(id);
     img.alt = '';
+    img.dataset.char = id;
+    const spy = spySet.has(String(name || '').toLowerCase());
+    img.title = `${name || 'Character ' + id} · ${spy ? 'spy' : 'incognito'}, this PC only`;
+    img.classList.toggle('spy', spy);
     empty.replaceWith(img);
   }
 
@@ -957,7 +981,7 @@
     if (!pc) return;
     toggles(new Set((pc.hidden || []).map((n) => String(n).toLowerCase())));
     // Spies (this PC only): locked rows.
-    const spies = new Set((pc.spies || []).map((n) => String(n).toLowerCase()));
+    const spies = spySet = new Set((pc.spies || []).map((n) => String(n).toLowerCase()));
     document.querySelectorAll('.row[data-level]').forEach((row) => {
       const name = row.querySelector('.incog-toggle')?.dataset.name || '';
       if (spies.has(name.toLowerCase())) window.drMarkSpy?.(row, true);
@@ -1023,7 +1047,7 @@
     const panelFor = (a) => byLauncher.get(String(a.user_id)) || (a.profile ? byProfile.get(String(a.profile)) : undefined);
     // Only what the launcher itself said is used to move characters on SeAT (the profile folders are a good guess, not certain).
     const wanted = accounts
-      .map((a) => ({ user_id: a.user_id, character_ids: a.characters.filter((c) => c.how !== 'profiles').map((c) => c.id).filter((id) => mine.has(id)).slice(0, 3) }))
+      .map((a) => ({ user_id: a.user_id, character_ids: a.characters.filter((c) => c.how !== 'profiles' && c.how !== 'survey').map((c) => c.id).filter((id) => mine.has(id)).slice(0, 3) }))
       .filter((a) => a.character_ids.length && a.character_ids.some((id) => !byLauncher.get(String(a.user_id))?.querySelector(`.row[data-char="${id}"]`)));
     const key = JSON.stringify(wanted);
     let tried = null;
@@ -1167,7 +1191,7 @@
     const unknown = accounts.map((a) => ({ account: a, user: String(a.user_id), ids: a.characters.map((c) => c.id).filter((id) => !mine.has(id) && !placed.has(id)) })).filter((a) => a.ids.length);
     if (!unknown.length) return;
     // Names from the app (it asks EVE's public lookup from your PC); this page's own lookup fills any gaps.
-    accounts.forEach((a) => a.characters.forEach((c) => { if (c.how === 'profiles') guessed.add(c.id); }));
+    accounts.forEach((a) => a.characters.forEach((c) => { if (c.how === 'profiles') guessed.add(c.id); if (c.sure === false) unsure.add(c.id); }));
     const nameOf = Object.fromEntries(accounts.flatMap((a) => a.characters.filter((c) => c.name).map((c) => [c.id, c.name])));
     Object.assign(nameOf, await names(unknown.flatMap((a) => a.ids).filter((id) => !nameOf[id])));
     for (const { account, user, ids } of unknown) {
@@ -1177,7 +1201,7 @@
       const tile = document.querySelector(`.acct[data-id="${panel.dataset.id}"]`);
       ids.slice(0, Math.max(0, Number(panel.dataset.free))).forEach((id) => {
         box.insertBefore(incognitoRow(id, nameOf[id], [panel]), box.querySelector('.addrow'));
-        ghostOnTile(tile, id);
+        ghostOnTile(tile, id, nameOf[id]);
       });
     }
     profileLines(pc);
@@ -1565,9 +1589,21 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
       body.append(tr);
     });
   };
-  window.addEventListener('devils-rage-app:pc-intel', (e) => { last = e.detail || null; $('pc-said').textContent = (last && last.said) || ''; draw(); });
+  let reading = false;
+  let kept = '';
+  try { kept = sessionStorage.getItem('dr-launcher-said') || ''; sessionStorage.removeItem('dr-launcher-said'); } catch (e) {}
+  window.addEventListener('devils-rage-app:pc-intel', (e) => {
+    // The launcher was just read: load again so everyone it found lands on their account.
+    if (reading && /^Read \d/.test(e.detail?.said || '')) {
+      try { sessionStorage.setItem('dr-launcher-said', e.detail.said); } catch (x) {}
+      location.reload();
+      return;
+    }
+    if (e.detail && !e.detail.said && kept) { e.detail.said = kept; kept = ''; }
+    last = e.detail || null; $('pc-said').textContent = (last && last.said) || ''; draw(); });
   $('pc-spy-all').addEventListener('change', draw);
   box.querySelectorAll('[data-pc]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.pc === 'launcher-read') reading = true;
     if (b.dataset.pc === 'launcher-read') $('pc-said').textContent = 'Reading the launcher (every account\'s tabs)…';
     ask(b.dataset.pc);
   }));
