@@ -1608,6 +1608,13 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
       body.append(tr);
     });
   };
+  // 26 Dec: a launcher read (from Home, Peepshow or here) reached SeAT: show the new dates. Not
+  // while something is being typed or an Omega form is open; then it only says so.
+  window.addEventListener('devils-rage-app:launcher-sent', () => {
+    const busy = document.activeElement?.matches?.('input:not([type="checkbox"]), textarea, select') || [...document.querySelectorAll('form.omega')].some((f) => f.offsetParent);
+    if (busy) { $('pc-said').textContent = 'New launcher read: press Reload at the top to see it.'; return; }
+    location.reload();
+  });
   let reading = false;
   let kept = '';
   try { kept = sessionStorage.getItem('dr-launcher-said') || ''; sessionStorage.removeItem('dr-launcher-said'); } catch (e) {}
