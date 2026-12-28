@@ -14,6 +14,7 @@ use App\Models\MapShareLink;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -72,7 +73,7 @@ final class MapCameraEventController extends Controller
             'kind' => $data['kind'],
             'strength' => (int) ($data['strength'] ?? 0),
             'while_playing' => (bool) ($data['while_playing'] ?? false),
-            'clip_path' => $clip !== null && self::roomForClips() ? $clip->storeAs($folder, Str::uuid()->toString().'.webm', self::DISK) : null,
+            'clip_path' => $clip !== null && self::roomForClips() ? $clip->storeAs($folder, Str::uuid()->toString().self::clipExtension($clip), self::DISK) : null,
             'still_path' => $still !== null ? $still->storeAs($folder, Str::uuid()->toString().'.jpg', self::DISK) : null,
             'state' => $friendly instanceof \App\Models\MapConnectionJump ? 'confirmed' : 'new',
             'side' => $friendly instanceof \App\Models\MapConnectionJump ? 'friendly' : null,
@@ -116,14 +117,14 @@ final class MapCameraEventController extends Controller
             'still' => ['sometimes', 'file', 'max:'.$maxKb, 'mimes:jpg,jpeg,png,webp'],
         ]);
         $folder = 'camera-events/'.$camera->map_id;
-        foreach (['clip' => 'webm', 'still' => 'jpg'] as $which => $extension) {
+        foreach (['clip', 'still'] as $which) {
             $file = $request->file($which);
             if ($file === null || ($which === 'clip' && ! self::roomForClips())) {
                 continue;
             }
             $column = $which.'_path';
             $old = $mapCameraEvent->{$column};
-            $mapCameraEvent->{$column} = $file->storeAs($folder, Str::uuid()->toString().'.'.$extension, self::DISK);
+            $mapCameraEvent->{$column} = $file->storeAs($folder, Str::uuid()->toString().($which === 'clip' ? self::clipExtension($file) : '.jpg'), self::DISK);
             if (is_string($old)) {
                 Storage::disk(self::DISK)->delete($old);
             }
@@ -199,6 +200,11 @@ final class MapCameraEventController extends Controller
     }
 
     /** The clip or still, for members and the guests whose link the camera allows. */
+    private static function clipExtension(UploadedFile $clip): string
+    {
+        return $clip->getMimeType() === 'video/mp4' ? '.mp4' : '.webm';
+    }
+
     public function file(Request $request, MapCameraEvent $mapCameraEvent, string $which): StreamedResponse
     {
         abort_unless(in_array($which, ['clip', 'still'], true), 404);
@@ -215,7 +221,8 @@ final class MapCameraEventController extends Controller
         abort_unless(is_string($path) && Storage::disk(self::DISK)->exists($path), 404);
 
         return Storage::disk(self::DISK)->response($path, null, [
-            'Content-Type' => $which === 'clip' ? 'video/webm' : 'image/jpeg',
+            // 28 Dec: the app's own clips are MP4, a browser's are WebM.
+            'Content-Type' => $which === 'still' ? 'image/jpeg' : (str_ends_with($path, '.mp4') ? 'video/mp4' : 'video/webm'),
             'Cache-Control' => 'private, max-age=3600',
         ]);
     }

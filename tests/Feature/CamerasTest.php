@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Storage;
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\artisan;
 use function Pest\Laravel\deleteJson;
+use function Pest\Laravel\get;
 use function Pest\Laravel\getJson;
 use function Pest\Laravel\patchJson;
 use function Pest\Laravel\postJson;
@@ -176,6 +177,22 @@ it('takes the clip a few seconds after the event, from the camera owner only', f
     $event->refresh();
     Storage::disk('local')->assertExists($event->clip_path);
     Event::assertDispatchedTimes(CameraActivityEvent::class, 1);
+});
+
+it('keeps the app\'s own clips as MP4 and plays them as MP4', function () {
+    Storage::fake('local');
+    $path = tempnam(sys_get_temp_dir(), 'clip');
+    file_put_contents($path, "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom".str_repeat("\x00", 64));
+    Event::fake([CameraActivityEvent::class, CamerasChangedEvent::class]);
+    $map = Map::factory()->create();
+    startCamera($map, cameraPilot($map));
+    $id = postJson(route('map-cameras.events.store', MapCamera::query()->sole()), ['kind' => 'activation'])->assertCreated()->json('id');
+    $event = MapCameraEvent::query()->findOrFail($id);
+
+    postJson(route('map-camera-events.attach', $event), ['clip' => new UploadedFile($path, 'clip.mp4', 'video/mp4', null, true)])->assertOk();
+
+    expect($event->fresh()->clip_path)->toEndWith('.mp4');
+    get(route('map-camera-events.file', [$event, 'clip']))->assertOk()->assertHeader('Content-Type', 'video/mp4');
 });
 
 it('ends cameras that stopped checking in and removes expired clips', function () {

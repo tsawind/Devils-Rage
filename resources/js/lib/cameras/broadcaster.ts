@@ -366,6 +366,14 @@ export class BoxCamera {
         return false;
     }
 
+    /** 28 Dec: the app looks for hits itself (nativeWatch); this only shows the meter and passes them on. */
+    native = false;
+    nativeHit(kind: THitKind, strength: number, playing: boolean): void {
+        if (this.paused) return;
+        this.playing = playing;
+        this.found({ kind, strength, heardBy: 'picture' });
+    }
+
     /** Patch 62p: a trigger isn't streamed or recorded, so it doesn't draw its picture either. */
     quiet = false;
 
@@ -432,7 +440,9 @@ export class BoxCamera {
         }
         this.lookDraw.drawImage(this.source, ...this.crop(), 0, 0, width, height);
         const grey = toGrey(this.lookDraw.getImageData(0, 0, width, height).data);
-        if (this.detect === 'flash') {
+        if (this.native) {
+            this.level = this.detect === 'flash' && this.previous ? Math.min(100, Math.round(frameChange(grey, this.previous) * 4)) : 0;
+        } else if (this.detect === 'flash') {
             const change = this.previous ? frameChange(grey, this.previous) : 0;
             this.level = Math.min(100, Math.round(change * 4));
             const strength = this.previous ? this.spike.push(change, now) : 0;

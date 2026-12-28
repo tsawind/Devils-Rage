@@ -9,9 +9,9 @@ import { getUserChannelName } from '@/const/channels';
 import { CameraControlEvent, CameraDirectEvent, CameraWantedEvent } from '@/const/events';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SeoHead from '@/layouts/SeoHead.vue';
-import { BoxCamera, ClientRecorder, SoundEar, startBeat, type TBoxRect, type TDetectMode, type THit } from '@/lib/cameras/broadcaster';
+import { BoxCamera, ClientRecorder, SoundEar, startBeat, type TBoxRect, type TDetectMode, type THit, type THitKind } from '@/lib/cameras/broadcaster';
 import { QUALITY, type TQuality, type TRelayPass } from '@/lib/cameras/rtc';
-import { appCaptures, appClientFeed, appEveWindows, type TAppFeed, type TAppWindow, type TFeedStatus } from '@/lib/cameras/appCapture';
+import { appCaptures, appClientFeed, appClip, appEveWindows, appStill, appWatch, appWatches, watchEntry, type TAppFeed, type TAppWindow, type TFeedStatus, type TWatchList } from '@/lib/cameras/appCapture';
 import { clientOfWindowLabel, DEFAULT_STRICTNESS, defaultSetup } from '@/lib/cameras/setups';
 import { appActive, appClients, appClosesCameraWindow, appAudioErrors, appHasClientAudio, appWindows, closeAppCameraWindow, appLevels, learnFromClient, listenToClients, onAppHeard, onAppLearned, playingClient, refreshAppClients } from '@/lib/cameras/appAudio';
 import { appSignal, inDesktopApp } from '@/lib/desktopApp';
@@ -608,7 +608,8 @@ async function startBox(box: TBox): Promise<void> {
     });
     camera.masks = hideRectsOf(box.client);
     camera.quiet = roleOf(box) === 'watch';
-    ensureRecorder(box.client ?? '', element);
+    camera.native = isNative(box.client);
+    if (!camera.native) ensureRecorder(box.client ?? '', element);
     const run: TRun = { camera: markRaw(camera), id: started.camera.id, state: 'starting', error: null, hits: 0, kinds: {}, lastHit: null };
     camera.label = stampLabel(box);
     runs.set(box.key, run);
@@ -786,7 +787,8 @@ async function report(key: string, hit: THit): Promise<void> {
         return;
     }
     const recorder = recorders.get(client);
-    const still = recorder ? recorder.still() : Promise.resolve(hit.still);
+    const native = isNative(client);
+    const still = native ? appStill(client, hideRectsOf(client)) : recorder ? recorder.still() : Promise.resolve(hit.still);
     const waiting = send(null).then((created) => created?.id ?? null);
     incidents.set(client, { startedAt: Date.now(), waiting });
     const id = await waiting;
@@ -797,12 +799,12 @@ async function report(key: string, hit: THit): Promise<void> {
         files.append('still', picture, 'still.jpg');
         await formFetch(MapCameraEventController.attach(id).url, files);
     }
-    if (!recorder) return;
+    if (!recorder && !native) return;
     await new Promise((resolve) => setTimeout(resolve, CLIP_AFTER_MS));
-    const clip = await recorder.clip();
+    const clip = native ? await appClip(client, Date.now() - hit.at.getTime()) : await recorder?.clip();
     if (clip) {
         const files = new FormData();
-        files.append('clip', clip, 'clip.webm');
+        files.append('clip', clip, native ? 'clip.mp4' : 'clip.webm');
         await formFetch(MapCameraEventController.attach(id).url, files);
     }
 }
@@ -820,6 +822,93 @@ function dropRecorder(client: string): void {
     if (boxes.value.some((box) => box.client === client && runs.has(box.key))) return;
     recorders.get(client)?.stop();
     recorders.delete(client);
+}
+
+// ---- 28 Dec: the app watches by itself ------------------------------------------------------
+// The triggers and the clips run in Peepshow (or the app) on the graphics card; this page tells it
+// which boxes are on, sends what it saw to the mapper, and only pulls a client's picture while
+// somebody looks: this window is on screen, or a camera streams.
+const nativeWatch = appWatches();
+/** Clients the app couldn't watch (it said so): this page does it for them, as before. */
+const notNative = reactive(new Set<string>());
+function isNative(client: string | undefined): boolean {
+    return nativeWatch && client !== undefined && !notNative.has(client) && sources.value.some((item) => item.client === client && appFeeds.has(item.key));
+}
+const watchList = computed<TWatchList>(() => {
+    const list: TWatchList = {};
+    if (!nativeWatch) return list;
+    for (const { client } of sources.value) {
+        if (!isNative(client)) continue;
+        const on = boxes.value.filter((box) => box.client === client && box.detect !== 'off' && roleOf(box) !== 'hide' && runs.has(box.key) && runs.get(box.key)?.state !== 'paused');
+        if (on.length) list[client] = watchEntry(on.map((box) => ({ ...box, strictness: box.strictness ?? DEFAULT_STRICTNESS })), hideRectsOf(client));
+    }
+    return list;
+});
+let toldWatch = false;
+let watchTimer: ReturnType<typeof setTimeout> | null = null;
+function tellWatch(): void {
+    if (!nativeWatch || (!toldWatch && !Object.keys(watchList.value).length)) return;
+    toldWatch = Object.keys(watchList.value).length > 0;
+    appWatch(watchList.value);
+}
+watch(
+    () => JSON.stringify(watchList.value),
+    () => {
+        if (watchTimer) clearTimeout(watchTimer);
+        watchTimer = setTimeout(tellWatch, 300);
+    },
+);
+function onWatchHit(event: Event): void {
+    const hit = (event as CustomEvent<{ client?: string; key?: string; kind?: THitKind; strength?: number; playing?: boolean }>).detail;
+    const box = boxes.value.find((item) => item.key.replace(/[^a-z0-9]/gi, '') === hit?.key && item.client === hit?.client);
+    if (box && hit?.kind) runs.get(box.key)?.camera.nativeHit(hit.kind, Number(hit.strength) || 50, Boolean(hit.playing));
+}
+function onWatchFailed(event: Event): void {
+    const client = (event as CustomEvent<{ client?: string }>).detail?.client;
+    if (!client || notNative.has(client)) return;
+    notNative.add(client);
+    const from = sources.value.find((item) => item.client === client);
+    const element = from ? videos.get(from.key) : undefined;
+    for (const box of boxes.value) {
+        const run = box.client === client ? runs.get(box.key) : undefined;
+        if (!run) continue;
+        run.camera.native = false;
+        if (element) ensureRecorder(client, element);
+    }
+}
+/** Whether this window is on screen (the app says so; it mostly runs without being shown). */
+const windowShown = ref(true);
+function onWindowShown(event: Event): void {
+    windowShown.value = Boolean((event as CustomEvent<{ shown?: boolean }>).detail?.shown);
+}
+/** A client's picture is needed at first (its size), on screen, and while a camera of it streams. */
+const FEED_START_MS = 8000;
+const feedSince = new Map<string, number>();
+function restFeeds(now: number): void {
+    for (const item of sources.value) {
+        const feed = appFeeds.get(item.key);
+        if (!feed) continue;
+        if (!feedSince.has(item.key)) feedSince.set(item.key, now);
+        const streaming = workingBoxes(item.client).some((box) => {
+            const run = runs.get(box.key);
+            return run && !run.camera.quiet && (['starting', 'live', 'reconnecting'].includes(run.state) || [...directs.values()].some((link) => link.cameraId === run.id));
+        });
+        feed.rest(isNative(item.client) && !windowShown.value && !streaming && now - (feedSince.get(item.key) ?? now) > FEED_START_MS);
+    }
+}
+if (nativeWatch) {
+    useOnClient(() => {
+        window.addEventListener('devils-rage-app:watch-hit', onWatchHit);
+        window.addEventListener('devils-rage-app:watch-failed', onWatchFailed);
+        window.addEventListener('devils-rage-app:watch-window', onWindowShown);
+    });
+    onBeforeUnmount(() => {
+        window.removeEventListener('devils-rage-app:watch-hit', onWatchHit);
+        window.removeEventListener('devils-rage-app:watch-failed', onWatchFailed);
+        window.removeEventListener('devils-rage-app:watch-window', onWindowShown);
+        if (watchTimer) clearTimeout(watchTimer);
+        if (toldWatch) appWatch({});
+    });
 }
 
 // ---- Patch 62k: clients, run from the map ---------------------------------------------------
@@ -1096,12 +1185,14 @@ function beatOnce(now: number): void {
     for (const recorder of recorders.values()) recorder.beat(now);
     if (now - lastLevels > 250) {
         lastLevels = now;
+        restFeeds(now);
         levels.value = Object.fromEntries([...runs.entries()].map(([key, run]) => [key, run.camera.level]));
     }
     if (now - lastHeartbeat > 30_000) {
         lastHeartbeat = now;
         if (sources.value.length) reportClients(false);
         restIdle(Date.now());
+        tellWatch();
         for (const run of runs.values()) {
             if (run.state === 'live' || run.state === 'paused' || run.state === 'standby') {
                 void jsonFetch<{ camera: TServerPin }>(MapCameraController.update(run.id).url, 'PATCH', { status: run.state }).then((answer) => adoptPin(run.id, answer?.camera));

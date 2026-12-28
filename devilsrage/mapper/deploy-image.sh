@@ -36,13 +36,13 @@ if [ "$(free_gb)" -lt "$MIN_FREE_GB" ]; then
     exit 1
 fi
 
-DOCKER_CONFIG="$(mktemp -d)"
-export DOCKER_CONFIG
-trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+PASS_DIR="$(mktemp -d)"
+trap 'rm -rf "$PASS_DIR"' EXIT
+export DOCKER_CONFIG="$PASS_DIR"
 printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin >/dev/null 2>&1 || { echo "!! GitHub's registry refused the pass."; exit 1; }
 echo "== Fetching the image of ${COMMIT:0:7}"
 docker pull -q "$SOURCE:$COMMIT"
-rm -rf "$DOCKER_CONFIG"
+rm -rf "$PASS_DIR"
 unset DOCKER_CONFIG
 
 cd "$STACK"

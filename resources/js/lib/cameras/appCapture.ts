@@ -1,5 +1,5 @@
 import { startBeat } from '@/lib/cameras/broadcaster';
-import { desktopApp } from '@/lib/desktopApp';
+import { appSignal, desktopApp } from '@/lib/desktopApp';
 import { ref, type Ref } from 'vue';
 
 /**
@@ -11,6 +11,46 @@ const BASE = 'http://drcap.localhost';
 
 export function appCaptures(): boolean {
     return Boolean((desktopApp() as { capture?: boolean } | null)?.capture);
+}
+
+/** 28 Dec: the app watches and keeps clips itself, on the graphics card (nativeWatch). */
+export function appWatches(): boolean {
+    return Boolean((desktopApp() as { nativeWatch?: boolean } | null)?.nativeWatch);
+}
+
+type TPart = { x: number; y: number; w: number; h: number };
+const short = (value: number) => Math.round(value * 10_000) / 10_000;
+const part = (rect: TPart): number[] => [short(rect.x), short(rect.y), short(rect.w), short(rect.h)];
+
+/** One client's triggers and hide areas, as the app reads them. */
+export type TWatchList = Record<string, { t: (string | number)[][]; m: number[][] }>;
+export function watchEntry(triggers: readonly (TPart & { key: string; detect: string; strictness: number })[], masks: readonly TPart[]): TWatchList[string] {
+    return { t: triggers.map((box) => [box.key, box.detect, ...part(box), box.strictness]), m: masks.map(part) };
+}
+
+/** Watch exactly these clients (repeated every half minute, so a closed page stops it all). */
+export function appWatch(list: TWatchList): void {
+    appSignal(`native-watch?list=${encodeURIComponent(JSON.stringify(list))}`);
+}
+
+/** The client's picture right now, with the hide areas blacked out by the app. */
+export async function appStill(name: string, masks: readonly TPart[]): Promise<Blob | null> {
+    try {
+        const response = await fetch(`${BASE}/frame?name=${encodeURIComponent(name)}&w=1280&q=80&hide=${encodeURIComponent(masks.map((mask) => part(mask).join(',')).join(';'))}`, { cache: 'no-store' });
+        return response.ok ? await response.blob() : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The clip around something that happened `ago` ms ago (it takes the app a moment). */
+export async function appClip(name: string, ago: number): Promise<Blob | null> {
+    try {
+        const response = await fetch(`${BASE}/clip?name=${encodeURIComponent(name)}&ago=${Math.round(ago)}`, { cache: 'no-store' });
+        return response.ok ? await response.blob() : null;
+    } catch {
+        return null;
+    }
 }
 
 export type TAppWindow = { name: string; minimized: boolean };
@@ -28,7 +68,7 @@ export async function appEveWindows(): Promise<TAppWindow[] | null> {
 }
 
 export type TFeedStatus = 'starting' | 'ok' | 'minimized' | 'gone' | 'blocked';
-export type TAppFeed = { stream: MediaStream; status: Ref<TFeedStatus>; stop: () => void };
+export type TAppFeed = { stream: MediaStream; status: Ref<TFeedStatus>; stop: () => void; rest: (resting: boolean) => void };
 
 /** One client's picture as a video stream, `fps` frames a second, from the app. */
 export function appClientFeed(name: string, fps = 6): TAppFeed {
@@ -43,9 +83,11 @@ export function appClientFeed(name: string, fps = 6): TAppFeed {
     const status = ref<TFeedStatus>('starting');
     let busy = false;
     let last = 0;
+    /** 28 Dec: no pictures while nobody looks (the app watches by itself). */
+    let resting = false;
     const url = `${BASE}/frame?name=${encodeURIComponent(name)}&w=1920&q=75`;
     const stopBeat = startBeat((now) => {
-        if (busy || now - last < 1000 / fps) return;
+        if (resting || busy || now - last < 1000 / fps) return;
         busy = true;
         last = now;
         void (async () => {
@@ -74,6 +116,7 @@ export function appClientFeed(name: string, fps = 6): TAppFeed {
     return {
         stream,
         status,
+        rest: (value: boolean) => (resting = value),
         stop: () => {
             stopBeat();
             track.stop();
