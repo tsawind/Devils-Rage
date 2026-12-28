@@ -51,6 +51,23 @@ export function appCameraControl(name: string, change: { on?: boolean; pin?: str
     appSignal('camera-control?' + query.toString());
 }
 
+/**
+ * 28 Dec: one of your open clients starts watching a place ('c:12', 'h:5', 's:3'). Share a
+ * camera may still be starting (it runs without its window), so it's asked for up to 20 s.
+ */
+export async function startWatching(name: string, pin: string, label: string): Promise<boolean> {
+    if (!slug.value) return false;
+    const watch = pin.startsWith('s:') ? 'system' : 'hole';
+    for (let attempt = 0; attempt < 10; attempt++) {
+        appCameraControl(name, { on: true, pin, watch });
+        const answer = await jsonFetch<{ sent: boolean }>(MapCameraClientController.control(slug.value).url, 'POST', { client: name, on: true, pin, watch, label });
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await refreshCameraClients();
+        if (answer?.sent && cameraClientFor(name)?.on) return true;
+    }
+    return false;
+}
+
 /** The client of yours called this (your character's name), if your share window has it. */
 export function cameraClientFor(name: string | null | undefined): TCameraClient | null {
     return name ? (clients.value.find((client) => client.name === name) ?? null) : null;

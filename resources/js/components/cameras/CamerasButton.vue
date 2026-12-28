@@ -3,10 +3,12 @@ import MapCameraController from '@/actions/App/Http/Controllers/MapCameraControl
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useCameras } from '@/composables/useCameras';
 import { openCameraPreview } from '@/lib/cameras/preview';
-import { appHasCameras, openAppCameraWindow } from '@/lib/cameras/appAudio';
+import { cameraClientFor, cameraPlaceName, controlCameraClient, startWatching, useCameraClients } from '@/composables/useCameraClients';
+import { appHasCameras, appRunsCamerasHidden, openAppCameraWindow } from '@/lib/cameras/appAudio';
+import { appEveWindows, type TAppWindow } from '@/lib/cameras/appCapture';
 import { appSignal, inDesktopApp } from '@/lib/desktopApp';
 import { Video } from 'lucide-vue-next';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 /**
  * Patch 62: the bar's 📹. How many cameras are on (purple dot while a hole just activated);
@@ -37,11 +39,43 @@ function inBrowser(event: MouseEvent, path: string): void {
     appSignal(`open?url=${encodeURIComponent(new URL(path, window.location.origin).href)}`);
 }
 
+/**
+ * 28 Dec (Tsa: no screen pulled up for this): in the app, pick a client and what it watches right
+ * here; the watching runs in the app without a window. "Boxes and settings" still opens it.
+ */
+const hidden = appRunsCamerasHidden();
+const eveClients = ref<TAppWindow[] | null>(null);
+const { places } = useCameraClients();
+const starting = ref<string | null>(null);
+const problem = ref<string | null>(null);
+async function onOpen(open: boolean): Promise<void> {
+    if (!open || !hidden || !canShare) return;
+    problem.value = null;
+    eveClients.value = await appEveWindows();
+}
+async function choose(name: string, event: Event): Promise<void> {
+    const pin = (event.target as HTMLSelectElement).value;
+    problem.value = null;
+    if (!pin) {
+        await controlCameraClient(name, { on: false, pin: '' });
+        return;
+    }
+    starting.value = name;
+    openAppCameraWindow(MapCameraController.share(mapSlug).url, true);
+    const ok = await startWatching(name, pin, cameraPlaceName(pin));
+    starting.value = null;
+    if (!ok) problem.value = `${name} didn't start. Is that client minimized?`;
+}
+const pinOf = (name: string): string => {
+    const client = cameraClientFor(name);
+    return client?.on ? client.pin : '';
+};
+
 const KIND_LABEL: Record<string, string> = { hole: 'Hole', structure: 'Structure', other: 'Local / other', pi: 'PI scan', screen: 'Whole screen' };
 </script>
 
 <template>
-    <Popover v-if="enabled">
+    <Popover v-if="enabled" @update:open="onOpen">
         <PopoverTrigger as-child>
             <button
                 type="button"
@@ -70,6 +104,26 @@ const KIND_LABEL: Record<string, string> = { hole: 'Hole', structure: 'Structure
                 </button>
             </div>
             <p v-else class="mb-3 text-xs text-muted-foreground">No cameras on right now.</p>
+            <div v-if="hidden && canShare" class="mb-3 flex flex-col gap-1.5 text-xs">
+                <p class="font-semibold">Watch with</p>
+                <p v-if="eveClients && !eveClients.length" class="text-muted-foreground">No EVE client is open.</p>
+                <label v-for="client in eveClients ?? []" :key="client.name" class="flex items-center gap-2">
+                    <span class="w-28 shrink-0 truncate" :class="pinOf(client.name) ? 'text-purple-300' : ''">{{ client.name }}</span>
+                    <select :value="pinOf(client.name)" :disabled="starting !== null || client.minimized" class="min-w-0 flex-1 rounded border border-border bg-background px-1 py-1" @change="(event) => choose(client.name, event)">
+                        <option value="">{{ client.minimized ? 'Minimized: restore it first' : starting === client.name ? 'Starting…' : 'Not watching' }}</option>
+                        <optgroup label="Holes">
+                            <option v-for="place in places.connections" :key="`c${place.id}`" :value="`c:${place.id}`">{{ place.name }}</option>
+                        </optgroup>
+                        <optgroup label="Not jumped yet">
+                            <option v-for="place in places.holes" :key="`h${place.id}`" :value="`h:${place.id}`">{{ place.name }}</option>
+                        </optgroup>
+                        <optgroup label="Whole system">
+                            <option v-for="place in places.systems" :key="`s${place.id}`" :value="`s:${place.id}`">{{ place.name }}</option>
+                        </optgroup>
+                    </select>
+                </label>
+                <p v-if="problem" class="text-red-300">{{ problem }}</p>
+            </div>
             <div class="flex gap-2">
                 <a
                     :href="MapCameraController.wall(mapSlug).url"
@@ -87,7 +141,7 @@ const KIND_LABEL: Record<string, string> = { hole: 'Hole', structure: 'Structure
                     class="flex-1 rounded border border-purple-700 bg-purple-900/40 px-2 py-1 text-center text-xs text-purple-100 hover:bg-purple-800/60"
                     :title="inApp ? 'Opens in your browser (Chrome / Edge): the app can\'t share a window yet' : undefined"
                     @click="(event: MouseEvent) => inBrowser(event, MapCameraController.share(mapSlug).url)"
-                    >Share a camera{{ inApp ? ' ↗' : '' }}</a
+                    >{{ hidden ? 'Boxes and settings' : 'Share a camera' }}{{ inApp ? ' ↗' : '' }}</a
                 >
             </div>
         </PopoverContent>

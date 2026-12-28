@@ -26,9 +26,14 @@ export function closeAppCameraWindow(): void {
     appSignal('close-window');
 }
 
-/** Asks the app for its cameras / camera wall window. */
-export function openAppCameraWindow(path: string): void {
-    appSignal(`cameras?url=${encodeURIComponent(new URL(path, window.location.origin).href)}`);
+/** 28 Dec: the app runs Share a camera without showing its window (app cameras 5+). */
+export function appRunsCamerasHidden(): boolean {
+    return Number((desktopApp() as TAppWithAudio | null)?.cameras ?? 0) >= 5;
+}
+
+/** Asks the app for its cameras / camera wall window (`background`: running, but not shown). */
+export function openAppCameraWindow(path: string, background = false): void {
+    appSignal(`cameras?url=${encodeURIComponent(new URL(path, window.location.origin).href)}${background ? '&background=1' : ''}`);
 }
 
 /** EVE clients open on this PC (character names). */
