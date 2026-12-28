@@ -12,12 +12,13 @@ on:
       action:
         description: 'What to do on the server'
         type: choice
-        options: [status, capacity, disk-usage, disk-detail, mapper-shrink-killmails, disk-cleanup, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, mapper-sde, mapper-sde-update, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, seat-pi-summary, seat-pi-record, seat-pi-who, seat-pi-routes, seat-pi-oma-template, seat-pi-scans, seat-pi-maps, seat-pi-experiment, seat-pi-layout-data, seat-pi-layouts, seat-pi-align-check, seat-pi-tie, seat-pi-repeat, seat-clone-names, seat-asset-space, seat-price-check, seat-item-where, seat-asset-routes]
+        options: [status, capacity, disk-usage, disk-detail, mapper-shrink-killmails, disk-cleanup, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, mapper-build-info, mapper-sde, mapper-sde-update, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, seat-pi-summary, seat-pi-record, seat-pi-who, seat-pi-routes, seat-pi-oma-template, seat-pi-scans, seat-pi-maps, seat-pi-experiment, seat-pi-layout-data, seat-pi-layouts, seat-pi-align-check, seat-pi-tie, seat-pi-repeat, seat-clone-names, seat-asset-space, seat-price-check, seat-item-where, seat-asset-routes]
         default: status
 
 permissions:
   contents: read
   actions: read
+  packages: write
 
 concurrency:
   group: server
@@ -41,7 +42,14 @@ jobs:
             exit 1
           fi
 
-      - name: ${{ inputs.action }}
+      # 28 Dec: deploy-mapper builds the image here, so the server only fetches it.
+      - name: Get the code
+        if: inputs.action == 'deploy-mapper'
+        uses: actions/checkout@v4
+
+      - name: What the page is built with
+        id: info
+        if: inputs.action == 'deploy-mapper'
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           HOST: ${{ secrets.DEPLOY_HOST }}
@@ -52,8 +60,60 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -p "${PORT:-22}" -o BatchMode=yes "$USERNAME@$HOST" mapper-build-info < /dev/null > info.txt
+          for name in APP_KEY HOST PORT SCHEME; do
+            value=$(sed -n "s/^VITE_REVERB_$name=//p" info.txt)
+            if [ -z "$value" ]; then
+              echo "::error::The server didn't say VITE_REVERB_$name: not building."
+              exit 1
+            fi
+            if [ "$name" = APP_KEY ]; then echo "::add-mask::$value"; fi
+            echo "$name=$value" >> "$GITHUB_OUTPUT"
+          done
+          rm -f info.txt
+
+      - uses: docker/setup-buildx-action@v3
+        if: inputs.action == 'deploy-mapper'
+
+      - uses: docker/login-action@v3
+        if: inputs.action == 'deploy-mapper'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build the mapper
+        if: inputs.action == 'deploy-mapper'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: devilsrage/mapper/image/Dockerfile
+          pull: true
+          push: true
+          provenance: false
+          tags: ghcr.io/tsawind/devils-rage-mapper:${{ github.sha }}
+          build-args: |
+            VITE_REVERB_APP_KEY=${{ steps.info.outputs.APP_KEY }}
+            VITE_REVERB_HOST=${{ steps.info.outputs.HOST }}
+            VITE_REVERB_PORT=${{ steps.info.outputs.PORT }}
+            VITE_REVERB_SCHEME=${{ steps.info.outputs.SCHEME }}
+          cache-from: type=gha
+          cache-to: type=gha
+
+      - name: ${{ inputs.action }}
+        env:
+          IMAGE_PASS: ${{ inputs.action == 'deploy-mapper' && format('{0} {1} {2}', github.sha, github.actor, github.token) || '' }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USERNAME: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           set -o pipefail
-          ssh -i ~/.ssh/deploy -p "${PORT:-22}" -o BatchMode=yes -o ServerAliveInterval=30 \
+          printf '%s\n' "$IMAGE_PASS" | ssh -i ~/.ssh/deploy -p "${PORT:-22}" -o BatchMode=yes -o ServerAliveInterval=30 \
             "$USERNAME@$HOST" "${{ inputs.action }}" 2>&1 | tee out.txt
           status=$?
           exit $status

@@ -40,7 +40,19 @@ case "$ACTION" in
         echo "SeAT:   $(cd "$HOME/seat-docker" && docker compose exec -T front php -r 'echo PHP_VERSION;' 2>/dev/null || echo unknown)"
         ;;
     deploy-mapper)
-        bash "$REPO/devilsrage/mapper/deploy.sh"
+        # 28 Dec: the image GitHub built (the workflow sends its commit and a pass on stdin).
+        bash "$REPO/devilsrage/mapper/deploy-image.sh"
+        ;;
+    mapper-build-info)
+        # What the page is built with (all four are in the page every visitor loads), and whether
+        # the server's own recipe still is the one ours follows.
+        (cd "$STACK" && "${C[@]}" config --format json) | python3 -c '
+import json, sys
+args = json.load(sys.stdin)["services"]["app"]["build"]["args"]
+for name in ("APP_KEY", "HOST", "PORT", "SCHEME"):
+    print(f"VITE_REVERB_{name}={args[f"VITE_REVERB_{name}"]}")
+'
+        echo "recipe $(sha256sum "$STACK/dockerfiles/common/frankenPHP/Dockerfile" | cut -c1-16) start $(sha256sum "$STACK/dockerfiles/common/frankenPHP/entrypoint.sh" | cut -c1-16)"
         ;;
     deploy-mapper-offline)
         bash "$REPO/devilsrage/mapper/deploy.sh" --offline
@@ -830,7 +842,7 @@ case "$ACTION" in
         ;;
     *)
         echo "!! Unknown action: $ACTION"
-        echo "   Allowed: mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, mapper-sde, mapper-sde-update"
+        echo "   Allowed: mapper-build-info, mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, mapper-sde, mapper-sde-update"
         exit 2
         ;;
 esac
