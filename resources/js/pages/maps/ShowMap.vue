@@ -26,11 +26,12 @@ import { pulseKill } from '@/composables/useKillPulses';
 import { useMapBackground } from '@/composables/useMapBackground';
 import { useMapEffects } from '@/composables/useMapEffects';
 import { getMapChannelName, getUserChannelName } from '@/const/channels';
-import { CameraActivityEvent, CameraClientsChangedEvent, CamerasChangedEvent, KillmailReceivedEvent, KnownHomeConnectedEvent } from '@/const/events';
+import { CameraActivityEvent, CameraClientsChangedEvent, CamerasChangedEvent, IntelChangedEvent, KillmailReceivedEvent, KnownHomeConnectedEvent } from '@/const/events';
 import CameraPreview from '@/components/cameras/CameraPreview.vue';
 import useUser from '@/composables/useUser';
 import { refreshCameraClients, useCameraClients } from '@/composables/useCameraClients';
 import { noteActivity, refreshCamerasSoon, startCameraFeed, stopCameraFeed, type TCameraActivityBroadcast } from '@/composables/useCameras';
+import { startWatchBoard, stopWatchBoard, refreshWatchBoardSoon } from '@/composables/useWatchBoard';
 import { playActivationTone } from '@/lib/rageSound';
 import { playTargetAcquired } from '@/lib/rageSound';
 import { forgetMutedSystems, isSystemMuted } from '@/lib/mutedSystems';
@@ -246,6 +247,10 @@ const cameraUser = useUser();
 useOnClient(() => {
     startCameraFeed(map.id, map.slug);
     onBeforeUnmount(stopCameraFeed);
+    // 28 Dec: structure timers (with a warning before they end) and the latest D-scans.
+    startWatchBoard(map.slug, () => mapEffects.value.sounds);
+    onBeforeUnmount(stopWatchBoard);
+    useEcho(getMapChannelName(map.id), IntelChangedEvent, () => refreshWatchBoardSoon());
     useEcho(getMapChannelName(map.id), CamerasChangedEvent, () => refreshCamerasSoon());
     useEcho<TCameraActivityBroadcast>(getMapChannelName(map.id), CameraActivityEvent, (event) => {
         noteActivity(event);

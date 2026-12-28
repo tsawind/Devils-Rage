@@ -57,7 +57,22 @@ function readName(lines: string[]): TCopiedName | null {
     return { kind: 'name', name, owner: owned ? owned[2].trim() : null, structureKind: structureKindFound };
 }
 
+/** Type numbers of structures in a chat link ("showinfo:35833//1021628175407"); the server knows which is which. */
+const STRUCTURE_LINK = /showinfo:(3583[2-6]|3582[5-7]|4751[2-6]|40340)\/\/(\d{13,})/gi;
+
+/** 28 Dec: text copied with a structure's link in it (right-click the link → Copy). */
+export function hasStructureLink(text: string): boolean {
+    return (text.match(STRUCTURE_LINK) ?? []).length > 0;
+}
+
+/** The system a linked structure is in: EVE puts its name in front ("J142631 - black hole"). */
+export function linkedSystemName(text: string): string | null {
+    return text.match(/showinfo:\d+\/\/\d{13,}["']?\s*>\s*([A-Za-z0-9-]+(?: [A-Za-z]+)?) - /)?.[1] ?? null;
+}
+
 export function readCopiedText(text: string): TCopiedText {
+    const links = text.match(STRUCTURE_LINK) ?? [];
+    if (links.length) return { kind: 'structures', structures: links.length };
     const lines = text
         .split(/\r?\n/)
         .map((line) => line.trim())

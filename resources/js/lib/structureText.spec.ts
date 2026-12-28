@@ -1,4 +1,4 @@
-import { readCopiedText } from '@/lib/structureText';
+import { hasStructureLink, linkedSystemName, readCopiedText } from '@/lib/structureText';
 import { describe, expect, it } from 'vitest';
 
 describe('patch 57: text copied from EVE for intel', () => {
@@ -35,5 +35,20 @@ describe('patch 57: text copied from EVE for intel', () => {
         expect(readCopiedText("Home (Us)\nCitadel - 'Moreau' Fortizar")).toMatchObject({ structureKind: 'fortizar' });
         expect(readCopiedText('Tower\nControl Tower - Amarr Control Tower Large')).toMatchObject({ name: 'Tower', structureKind: 'pos' });
         expect(readCopiedText('')).toEqual({ kind: 'other' });
+    });
+});
+
+describe('a structure linked in chat', () => {
+    const link = '<url=showinfo:35833//1035466617946>J142631 - black hole (Free Mercenary Space Corporation)</url>';
+    it('is known by its link, with the system EVE puts in front', () => {
+        expect(hasStructureLink(link)).toBe(true);
+        expect(linkedSystemName(link)).toBe('J142631');
+        expect(readCopiedText(link)).toEqual({ kind: 'structures', structures: 1 });
+        expect(linkedSystemName('<a href="showinfo:35835//1021628175407">Boystin - Gravity Well (The Graduates)</a>')).toBe('Boystin');
+        expect(linkedSystemName('<url=showinfo:35834//1028858195912>New Caldari - Hub</url>')).toBe('New Caldari');
+    });
+    it('is not a pilot or a system', () => {
+        expect(hasStructureLink('<url=showinfo:1377//95465499>Tsawind</url>')).toBe(false);
+        expect(readCopiedText('<url=showinfo:5//31002095>J142631</url>').kind).not.toBe('structures');
     });
 });

@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property int $map_id
  * @property int $solarsystem_id
  * @property string $kind
+ * @property int|null $eve_id its own number in EVE: stays when it is renamed or handed over
  * @property string|null $name
  * @property string|null $owner
  * @property string|null $location
@@ -70,6 +71,7 @@ final class IntelStructure extends Model
     protected function casts(): array
     {
         return [
+            'eve_id' => 'integer',
             'timer_at' => 'immutable_datetime',
             'seen_at' => 'immutable_datetime',
         ];

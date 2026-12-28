@@ -11,6 +11,7 @@ use App\Console\Commands\Discord\PostHealthCommand;
 use App\Console\Commands\GenerateStaticDataCommand;
 use App\Console\Commands\GetServerStatusCommand;
 use App\Console\Commands\Killmails\AnalyzeWormholeSystems;
+use App\Console\Commands\TidyIntelCommand;
 use App\Console\Commands\Killmails\GetKillmailsForLast90DaysCommand;
 use App\Console\Commands\Killmails\PurgeOldKillmailsCommand;
 use App\Console\Commands\MapAccess\PurgeExpiredMapAccessCommand;
@@ -34,6 +35,8 @@ Schedule::command(GenerateStaticDataCommand::class)->runInBackground()->daily()-
 Schedule::command(CheckConnectionAgeCommand::class)->runInBackground()->everyTenMinutes()->withoutOverlapping();
 // Patch 62: cameras that stopped checking in, and expired hole clips.
 Schedule::command(PruneCamerasCommand::class)->runInBackground()->everyMinute()->withoutOverlapping();
+// 28 Dec: structures that died are marked gone; old app D-scans go.
+Schedule::command(TidyIntelCommand::class)->runInBackground()->everyTenMinutes()->withoutOverlapping();
 Schedule::command(ReleaseExpiredArmsCommand::class)->runInBackground()->everyMinute()->withoutOverlapping();
 Schedule::command(DeleteOldSignaturesCommand::class)->runInBackground()->everyTenMinutes()->withoutOverlapping();
 Schedule::command(PruneUnclaimedConnectionJumpsCommand::class)->runInBackground()->everyTenMinutes()->withoutOverlapping();

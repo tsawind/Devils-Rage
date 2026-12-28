@@ -2,10 +2,12 @@ import { copyHeldWayBack, heldWayBack } from '@/composables/signatures/wayBack';
 import { useShowMap } from '@/composables/useShowMap';
 import { displayAlias } from '@/lib/alias';
 import SystemIntelController from '@/actions/App/Http/Controllers/SystemIntelController';
-import { APP_INTEL_EVENT, APP_SCAN_EVENT, inDesktopApp, rememberAppScan, scanCharacter, type TAppScan } from '@/lib/desktopApp';
+import { APP_COPY_EVENT, APP_INTEL_EVENT, APP_SCAN_EVENT, inDesktopApp, rememberAppScan, scanCharacter, type TAppScan } from '@/lib/desktopApp';
 import { jsonFetch } from '@/lib/jsonFetch';
+import { countsText, type TScan } from '@/lib/watchBoard';
 import { signatureParser } from '@/lib/SignatureParser';
 import { signatureToast as toast } from '@/lib/signatureToast';
+import { hasStructureLink, linkedSystemName, readCopiedText } from '@/lib/structureText';
 import { pasteSignatures } from '@/map/api';
 import { tryUseMapStore } from '@/map/store/mapStore';
 import { router } from '@inertiajs/vue3';
@@ -67,9 +69,10 @@ export function useDesktopAppScans(): void {
             const where = scanCharacter(copy, page.props.map_characters)?.status?.solarsystem_id;
             const store = tryUseMapStore();
             const system = where && store ? [...store.systems.values()].find((candidate) => candidate.solarsystem_id === where) : null;
+            const isDscan = readCopiedText(copy.text).kind === 'dscan';
             const send = (target: { id: number; alias?: string | null; solarsystem?: { name: string } | null }) => {
                 copy.claimed = true;
-                void importInto(target, copy);
+                void (isDscan ? keepDscan(target, copy) : importInto(target, copy));
             };
             if (system) {
                 send(system);
@@ -77,17 +80,61 @@ export function useDesktopAppScans(): void {
             }
             copy.toasted = true;
             const selected = page.props.selected_map_solarsystem;
-            toast.info(`${copy.character_name}'s structures weren't added`, {
+            toast.info(`${copy.character_name}'s ${isDscan ? "D-scan wasn't" : "structures weren't"} added`, {
                 description: where ? 'Their system is not on this map yet.' : 'Not sure where they are (is tracking on?).',
                 action: selected ? { label: `Add to ${displayAlias(selected.alias) || selected.solarsystem?.name || 'the open system'}`, onClick: () => send(selected) } : undefined,
             });
         }, 0);
     });
+
+    /**
+     * 28 Dec: a structure's chat link copied in EVE (right-click → Copy): it carries the
+     * structure's number. EVE puts the system's name in front, so it goes there, wherever the
+     * pilot is; one in a system that isn't on this map is left alone.
+     */
+    useEventListener(window, APP_COPY_EVENT, (raw: Event) => {
+        const copy = (raw as CustomEvent<TAppScan>).detail;
+        setTimeout(() => {
+            if (!copy || copy.claimed || copy.toasted || !hasStructureLink(copy.text)) return;
+            const store = tryUseMapStore();
+            const systems = store ? [...store.systems.values()] : [];
+            const named = linkedSystemName(copy.text)?.toLowerCase();
+            const where = scanCharacter(copy, page.props.map_characters)?.status?.solarsystem_id;
+            const system = named ? systems.find((candidate) => candidate.solarsystem?.name.toLowerCase() === named) : systems.find((candidate) => candidate.solarsystem_id === where);
+            if (!system) {
+                copy.toasted = true;
+                toast.info("That structure wasn't added", { description: named ? `${named.toUpperCase()} isn't on this map.` : 'Not sure which system it is in.' });
+                return;
+            }
+            copy.claimed = true;
+            void importInto(system, copy);
+        }, 0);
+    });
+}
+
+/**
+ * 28 Dec: a D-scan copied in any client on this PC goes onto the map (its structures too), so
+ * everyone sees what the watchers see. Quiet unless ships came or someone is probing.
+ */
+async function keepDscan(target: { id: number; alias?: string | null; solarsystem?: { name: string } | null }, copy: TAppScan): Promise<void> {
+    const name = displayAlias(target.alias) || target.solarsystem?.name || 'the system';
+    const answer = await jsonFetch<{ entry: { data: TScan | null } }>(SystemIntelController.storeEntry(target.id).url, 'POST', { kind: 'dscan', body: copy.text.slice(0, 20_000), pilot: copy.character_name });
+    if (!answer) {
+        toast.error(`Couldn't add ${copy.character_name}'s D-scan of ${name}`);
+        return;
+    }
+    router.reload({ only: ['selected_map_solarsystem'] });
+    const scan = answer.entry.data;
+    const came = countsText(scan?.change?.came ?? {}, 6);
+    const probes = scan?.combat_probes ? `${scan.combat_probes} combat probes` : '';
+    const news = [came && `new: ${came}`, probes].filter(Boolean).join(' · ');
+    if (news) toast.warning(`${name}: ${news}`, { description: `${copy.character_name}'s D-scan`, duration: 12_000 });
+    else toast.success(`${name}: ${scan?.ships ?? 0} ship${scan?.ships === 1 ? '' : 's'} on D-scan`, { description: `${copy.character_name}'s D-scan, on the map` });
 }
 
 async function importInto(target: { id: number; alias?: string | null; solarsystem?: { name: string } | null }, copy: TAppScan): Promise<void> {
     const name = displayAlias(target.alias) || target.solarsystem?.name || 'the system';
-    const answer = await jsonFetch<{ added: number[]; updated: number[]; structures: { id: number; kind: string; name: string | null }[] }>(
+    const answer = await jsonFetch<{ added: number[]; updated: number[]; news?: string[]; structures: { id: number; kind: string; name: string | null }[] }>(
         SystemIntelController.importStructures(target.id).url,
         'POST',
         { text: copy.text },
@@ -100,6 +147,10 @@ async function importInto(target: { id: number; alias?: string | null; solarsyst
     router.reload({ only: ['selected_map_solarsystem'] });
     const added = answer.structures.filter((structure) => answer.added.includes(structure.id));
     const label = (structure: { kind: string; name: string | null }) => `${structure.kind === 'pos' ? 'POS' : structure.kind[0].toUpperCase() + structure.kind.slice(1)}${structure.name ? ` (${structure.name})` : ''}`;
+    if (answer.news?.length) {
+        toast.warning(`${name}: ${answer.news.join('. ')}`, { description: `${copy.character_name}'s copy, from the app`, duration: 15_000 });
+        return;
+    }
     if (!added.length) {
         toast.success(`${answer.updated.length} structure${answer.updated.length === 1 ? '' : 's'} in ${name} seen again`, { description: `${copy.character_name}'s copy, from the app` });
         return;

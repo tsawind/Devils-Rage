@@ -6,6 +6,7 @@ import MapPanelContent from '@/components/ui/map-panel/MapPanelContent.vue';
 import MapPanelHeader from '@/components/ui/map-panel/MapPanelHeader.vue';
 import { Textarea } from '@/components/ui/textarea';
 import usePermission from '@/composables/usePermission';
+import { useShowMap } from '@/composables/useShowMap';
 import type { TResolvedSelectedMapSolarsystem } from '@/pages/maps';
 import MapSolarsystems from '@/routes/map-solarsystems';
 import { router, useForm } from '@inertiajs/vue3';
@@ -22,6 +23,7 @@ const { map_solarsystem } = defineProps<{
 
 const { canEdit: can_write } = usePermission();
 
+const page = useShowMap();
 const editing = ref(false);
 // Patch 55: the system's intel, opened big (structures, scans, screenshots, who lives there).
 const intelOpen = ref(false);
@@ -232,6 +234,6 @@ watch(
                 <p class="font-sans font-semibold text-[11px] tracking-wider text-muted-foreground/60 uppercase">No notes</p>
             </div>
         </MapPanelContent>
-        <SystemIntelDialog v-model:open="intelOpen" :map-solarsystem-id="map_solarsystem.id" :system-label="systemLabel" />
+        <SystemIntelDialog v-model:open="intelOpen" :map-solarsystem-id="map_solarsystem.id" :system-label="systemLabel" :map-slug="page.props.map?.slug ?? null" />
     </MapPanel>
 </template>

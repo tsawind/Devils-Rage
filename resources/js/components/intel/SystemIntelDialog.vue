@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import SystemIntelController from '@/actions/App/Http/Controllers/SystemIntelController';
+import WatchBoardController from '@/actions/App/Http/Controllers/WatchBoardController';
+import ScanSummary from '@/components/intel/ScanSummary.vue';
 import { Dialog, DialogDescription, DialogScrollContent, DialogTitle } from '@/components/ui/dialog';
 import usePermission from '@/composables/usePermission';
+import StructureTimerInput from '@/components/intel/StructureTimerInput.vue';
 import SystemIntelligence from '@/components/intel/SystemIntelligence.vue';
 import { jsonFetch } from '@/lib/jsonFetch';
+import type { TScan } from '@/lib/watchBoard';
 import type { TSystemIntelligence } from '@/types/models';
 import { APP_COPY_EVENT, APP_INTEL_EVENT, type TAppScan } from '@/lib/desktopApp';
-import { readCopiedText } from '@/lib/structureText';
-import { eveTimerText, parseStructureTimer, timerLeft } from '@/lib/structureTimer';
+import { hasStructureLink, readCopiedText } from '@/lib/structureText';
+import { eveTimerText, timerLeft } from '@/lib/structureTimer';
 import { driverHeaders } from '@/lib/windowDriver';
 import { useElementSize, useEventListener } from '@vueuse/core';
 import { computed, reactive, ref, watch } from 'vue';
@@ -24,6 +28,9 @@ import { computed, reactive, ref, watch } from 'vue';
 type TStructure = {
     id: number;
     kind: string;
+    /** 28 Dec: its own number in EVE, and about when it was put up. */
+    eve_id: number | null;
+    age: { at: string; close: boolean } | null;
     name: string | null;
     owner: string | null;
     location: string | null;
@@ -40,7 +47,7 @@ type TEntry = {
     id: number;
     kind: string;
     body: string | null;
-    data: { objects?: number; on_grid?: number; types?: { type: string; count: number }[] } | null;
+    data: ({ objects?: number; on_grid?: number; types?: { type: string; count: number }[] } & Partial<TScan>) | null;
     intel_structure_id: number | null;
     author_name: string | null;
     created_at: string;
@@ -55,9 +62,13 @@ type TAssessment = {
     corporations: { name: string; kills: number; losses: number; days: number }[];
     ships: { name: string; count: number }[];
 };
-type TIntel = { solarsystem_id: number; structures: TStructure[]; entries: TEntry[]; assessment: TAssessment; intelligence?: TSystemIntelligence; kinds: string[]; states: string[] };
+type TIntel = {
+    groups?: Record<string, string>;
+    group_names?: string[];
+    suggested_group?: string | null;
+    solarsystem_id: number; structures: TStructure[]; entries: TEntry[]; assessment: TAssessment; intelligence?: TSystemIntelligence; kinds: string[]; states: string[] };
 
-const { mapSolarsystemId, systemLabel } = defineProps<{ mapSolarsystemId: number; systemLabel: string }>();
+const { mapSolarsystemId, systemLabel, mapSlug = null } = defineProps<{ mapSolarsystemId: number; systemLabel: string; mapSlug?: string | null }>();
 const open = defineModel<boolean>('open', { default: false });
 const { canEdit } = usePermission();
 
@@ -111,6 +122,16 @@ const STATE_CLASSES: Record<string, string> = {
     gone: 'bg-neutral-800 text-neutral-400 line-through',
 };
 
+/** "about Nov 2024" (close to the day), "about 2018" (older ones, within months). */
+function builtText(age: { at: string; close: boolean }): string {
+    const date = new Date(`${age.at}T00:00:00Z`);
+    return age.close ? date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : String(date.getUTCFullYear());
+}
+/** Not looked at for this long: worth another look before anyone counts on it. */
+const STALE_DAYS = 30;
+const isStale = (structure: TStructure) => structure.state !== 'gone' && Date.now() - new Date(structure.seen_at).getTime() > STALE_DAYS * 86_400_000;
+const timerEnded = (structure: TStructure) => Boolean(structure.timer_at) && new Date(structure.timer_at as string).getTime() < Date.now();
+
 /** EVE time, short: "Oct 24 20:05". */
 function eveTime(iso: string | null): string {
     if (!iso) return '';
@@ -144,13 +165,8 @@ const form = reactive({
 });
 const saving = ref(false);
 
-/** The timer as typed ("1d 23h", "30 Dec 17:30"); `form.timer_at` is when it ends, set as you type. */
-const timerText = ref('');
-const timerUnread = computed(() => timerText.value.trim() !== '' && !form.timer_at);
+const timerUnread = ref(false);
 const TIMERLESS_STATES = ['online', 'abandoned', 'offline', 'gone'];
-function onTimerText(): void {
-    form.timer_at = parseStructureTimer(timerText.value)?.toISOString() ?? '';
-}
 /** Local time next to EVE's: "Wed 10:29 AM". */
 const yourTime = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -161,7 +177,7 @@ function pickState(state: string): void {
     }
     if (TIMERLESS_STATES.includes(state)) {
         form.timer_at = '';
-        timerText.value = '';
+        timerUnread.value = false;
     }
     form.state = state;
 }
@@ -172,7 +188,6 @@ function startTimer(structure: TStructure): void {
     startStructure(structure);
     editing.value = null;
     timing.value = structure.id;
-    timerText.value = '';
     form.timer_at = '';
 }
 async function saveTimer(state: 'armor_timer' | 'hull_timer'): Promise<void> {
@@ -186,7 +201,7 @@ async function saveTimer(state: 'armor_timer' | 'hull_timer'): Promise<void> {
 function startStructure(structure: TStructure | null): void {
     editing.value = structure ? structure.id : 'new';
     timing.value = null;
-    timerText.value = structure?.timer_at ? eveTimerText(structure.timer_at) : '';
+    timerUnread.value = false;
     Object.assign(form, {
         kind: structure?.kind ?? 'astrahus',
         name: structure?.name ?? '',
@@ -255,6 +270,18 @@ async function removeStructure(structure: TStructure): Promise<void> {
     await load();
 }
 
+/** 28 Dec: whose farm a corporation or alliance is, as linked on this map. */
+const groupOf = (name: string | null): string | null => (name ? (intel.value?.groups?.[name.toLowerCase()] ?? null) : null);
+async function linkGroup(member: string, group: string | null): Promise<void> {
+    if (!mapSlug) return;
+    const answer = await jsonFetch<{ groups: Record<string, string> }>(WatchBoardController.linkGroup(mapSlug).url, 'PUT', { member, group });
+    if (!answer) {
+        error.value = 'Could not save the link.';
+        return;
+    }
+    await load();
+}
+
 // --- D-scan, fit, note, screenshot --------------------------------------------
 
 const adding = ref<'dscan' | 'fit' | 'note' | 'screenshot' | null>(null);
@@ -311,13 +338,13 @@ const askKind = ref<string | null>(null);
 const askOwner = ref<string | null>(null);
 
 async function importText(text: string): Promise<void> {
-    const answer = await jsonFetch<{ added: number[]; updated: number[] }>(SystemIntelController.importStructures(mapSolarsystemId).url, 'POST', { text });
+    const answer = await jsonFetch<{ added: number[]; updated: number[]; news?: string[] }>(SystemIntelController.importStructures(mapSolarsystemId).url, 'POST', { text });
     if (!answer) {
         error.value = 'Could not add the structures.';
         return;
     }
     const parts = [answer.added.length ? `${answer.added.length} added` : null, answer.updated.length ? `${answer.updated.length} seen again` : null].filter(Boolean);
-    tell(parts.length ? `Structures: ${parts.join(', ')}.` : 'No structures in what you pasted.');
+    tell(answer.news?.length ? `${answer.news.join('. ')}.` : parts.length ? `Structures: ${parts.join(', ')}.` : 'No structures in what you pasted.');
     await load();
 }
 
@@ -382,6 +409,11 @@ useEventListener(
     (raw: Event) => {
         const copy = (raw as CustomEvent<TAppScan>).detail;
         if (!copy || !canEdit.value || !intel.value) return;
+        // A copied chat link goes in by itself (useDesktopAppScans); this only shows it.
+        if (hasStructureLink(copy.text)) {
+            setTimeout(() => void load(), 1500);
+            return;
+        }
         const read = readCopiedText(copy.text);
         if (read.kind !== 'name') return;
         askKind.value = read.name;
@@ -506,7 +538,16 @@ const KIND_BADGES: Record<string, string> = {
                             Who lives here <span class="font-normal normal-case">· {{ (intel.intelligence ?? intel.assessment).kills }} kills since {{ (intel.intelligence ?? intel.assessment).since }}</span>
                         </h3>
                         <!-- Patch 58: residents / hunters / passers with the evidence, never counting us -->
-                        <SystemIntelligence v-if="intel.intelligence" :intel="intel.intelligence" :solarsystem-id="intel.solarsystem_id" />
+                        <SystemIntelligence
+                            v-if="intel.intelligence"
+                            :intel="intel.intelligence"
+                            :solarsystem-id="intel.solarsystem_id"
+                            :groups="intel.groups"
+                            :group-names="intel.group_names"
+                            :suggested-group="intel.suggested_group"
+                            :can-link="canEdit && Boolean(mapSlug)"
+                            @link="linkGroup"
+                        />
                     </section>
 
                     <section v-if="shows('structures')" class="flex flex-col gap-2">
@@ -550,16 +591,7 @@ const KIND_BADGES: Record<string, string> = {
                                     {{ STATE_LABELS[state] ?? state }}
                                 </button>
                             </div>
-                            <label v-if="!TIMERLESS_STATES.includes(form.state)" class="flex flex-col gap-1 text-muted-foreground"
-                                >Timer: time left, or when it ends (EVE time)<input
-                                    v-model="timerText"
-                                    placeholder="1d 23h 30m, or 30 Dec 17:30"
-                                    class="rounded border border-border bg-background px-2 py-1 text-foreground"
-                                    @input="onTimerText"
-                                />
-                                <span v-if="form.timer_at" class="text-[11px] text-amber-300">Ends {{ eveTimerText(form.timer_at) }} EVE · {{ yourTime(form.timer_at) }} your time · {{ timerLeft(form.timer_at) }}</span>
-                                <span v-else-if="timerUnread" class="text-[11px] text-red-300">Can't read that. Try "1d 23h" or "30 Dec 17:30".</span>
-                            </label>
+                            <StructureTimerInput :key="String(editing)" v-if="!TIMERLESS_STATES.includes(form.state)" v-model="form.timer_at" @unread="(unread) => (timerUnread = unread)" />
                             <label class="flex flex-col gap-1 text-muted-foreground"
                                 >Fit (paste a scan or the fitting)<textarea v-model="form.fit" rows="4" class="rounded border border-border bg-background px-2 py-1 font-mono text-foreground"
                             /></label>
@@ -573,6 +605,9 @@ const KIND_BADGES: Record<string, string> = {
                         </form>
 
                         <p v-if="!intel.structures.length && editing === null" class="text-xs text-muted-foreground">None noted yet.</p>
+                        <p v-if="canEdit && editing === null" class="text-[11px] text-muted-foreground">
+                            Put a structure's link in any chat, right-click it → Copy: its number comes along, so renames, new owners and its age show here.
+                        </p>
                         <div v-for="structure in intel.structures" :key="structure.id" class="flex flex-col gap-1 rounded-md border border-border bg-muted/30 p-2 text-xs">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="font-semibold">{{ KIND_LABELS[structure.kind] ?? structure.kind }}</span>
@@ -582,10 +617,13 @@ const KIND_BADGES: Record<string, string> = {
                                 <span class="text-[11px] text-muted-foreground">seen {{ ago(structure.seen_at) }}<template v-if="structure.updated_by_name"> · {{ structure.updated_by_name }}</template></span>
                             </div>
                             <div class="flex flex-wrap gap-x-3 text-muted-foreground">
-                                <span v-if="structure.owner">Owner <b class="text-foreground">{{ structure.owner }}</b></span>
+                                <span v-if="structure.owner">Owner <b class="text-foreground">{{ structure.owner }}</b><template v-if="groupOf(structure.owner)"> · {{ groupOf(structure.owner) }}</template></span>
+                                <span v-if="structure.age" :title="`Number ${structure.eve_id}. Numbers go up over time, so this is about when it was put up${structure.age.close ? '' : ' (within some months)'}.`">Built about {{ builtText(structure.age) }}</span>
                                 <span v-if="structure.location">{{ structure.location }}</span>
                                 <span v-if="structure.vulnerable_window">Vulnerable <b class="text-amber-300">{{ structure.vulnerable_window }}</b></span>
                                 <span v-if="structure.timer_at">Timer ends <b class="text-amber-300">{{ eveTimerText(structure.timer_at) }} EVE</b> · {{ yourTime(structure.timer_at) }} your time · {{ timerLeft(structure.timer_at) }}</span>
+                                <span v-if="timerEnded(structure)" class="text-red-300">Timer's over: is it still there?</span>
+                                <span v-else-if="isStale(structure)" class="text-amber-300">Not seen for {{ ago(structure.seen_at).replace(' ago', '') }}: check it</span>
                                 <span v-if="structure.fit">Fit: {{ structure.fit.split('\n').filter(Boolean).length }} modules</span>
                             </div>
                             <p v-if="structure.note" class="text-muted-foreground">{{ structure.note }}</p>
@@ -597,18 +635,10 @@ const KIND_BADGES: Record<string, string> = {
                                 <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-muted" @click="startEntry('screenshot', structure.id)">Screenshot</button>
                                 <button type="button" class="rounded border border-border px-2 py-0.5 text-red-300 hover:bg-red-950" @click="removeStructure(structure)">Remove</button>
                             </div>
-                            <form v-if="timing === structure.id" class="flex flex-wrap items-center gap-1" @submit.prevent>
-                                <input
-                                    v-model="timerText"
-                                    aria-label="Time left, or when it ends (EVE time)"
-                                    placeholder="1d 23h 30m, or 30 Dec 17:30"
-                                    class="min-w-40 flex-1 rounded border border-border bg-background px-2 py-1 text-foreground"
-                                    @input="onTimerText"
-                                />
+                            <form v-if="timing === structure.id" class="flex flex-wrap items-end gap-1" @submit.prevent>
+                                <StructureTimerInput v-model="form.timer_at" class="min-w-60 flex-1" />
                                 <button type="button" :disabled="saving || !form.timer_at" class="rounded border border-amber-700 px-2 py-1 text-amber-100 disabled:opacity-40" @click="saveTimer('armor_timer')">Armor</button>
                                 <button type="button" :disabled="saving || !form.timer_at" class="rounded border border-red-700 px-2 py-1 text-red-100 disabled:opacity-40" @click="saveTimer('hull_timer')">Hull</button>
-                                <span v-if="form.timer_at" class="w-full text-[11px] text-amber-300">Ends {{ eveTimerText(form.timer_at) }} EVE · {{ yourTime(form.timer_at) }} your time</span>
-                                <span v-else-if="timerUnread" class="w-full text-[11px] text-red-300">Can't read that. Try "1d 23h" or "30 Dec 17:30".</span>
                             </form>
                         </div>
                     </section>
@@ -668,7 +698,8 @@ const KIND_BADGES: Record<string, string> = {
                                 </button>
                             </div>
                             <template v-if="entry.kind === 'dscan' && entry.data">
-                                <span
+                                <ScanSummary v-if="entry.data.classes" :scan="entry.data" />
+                                <span class="text-muted-foreground"
                                     >{{ entry.data.objects }} objects<template v-if="entry.data.on_grid"> · {{ entry.data.on_grid }} on grid</template>:
                                     {{ (entry.data.types ?? []).slice(0, 12).map((type) => `${type.count}× ${type.type}`).join(', ') }}</span
                                 >

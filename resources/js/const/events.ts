@@ -34,6 +34,9 @@ export const MapIgnoredSolarsystemsUpdatedEvent = getEventName('MapIgnoredSolars
 
 export const ServerStatusUpdatedEvent = getEventName('ServerStatusUpdatedEvent');
 
+// 28 Dec: a system's intel changed (watch board).
+export const IntelChangedEvent = getEventName('MapSolarsystems', 'IntelChangedEvent');
+
 // Patch 62: cameras.
 export const CameraActivityEvent = getEventName('Cameras', 'CameraActivityEvent');
 export const CamerasChangedEvent = getEventName('Cameras', 'CamerasChangedEvent');

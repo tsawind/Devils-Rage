@@ -84,6 +84,7 @@ use App\Http\Controllers\SystemNoteController;
 use App\Http\Controllers\TokenManagementController;
 use App\Http\Controllers\TrackingController;
 use App\Http\Controllers\UserCharacterController;
+use App\Http\Controllers\WatchBoardController;
 use App\Http\Controllers\WaypointController;
 use App\Http\Controllers\WindowSwitchController;
 use App\Http\Middleware\SetMapShareToken;
@@ -179,6 +180,9 @@ Route::middleware('auth')->group(function () {
     Route::post('map-solarsystems/{mapSolarsystem}/cleanup', [ChainCleanupController::class, 'store'])->name('map-solarsystems.cleanup.store');
     Route::post('map-solarsystems/{mapSolarsystem}/notes', [SystemNoteController::class, 'store'])->name('map-solarsystems.notes.store');
     // Patch 55: a system's intel: structures / POS, D-scans, fits, screenshots, notes, and who lives there.
+    // 28 Dec: timers, the latest D-scans and who can come in, for the whole map; and whose farm a corp is.
+    Route::get('maps/{map}/watch-board', [WatchBoardController::class, 'show'])->middleware('throttle:120,1')->name('maps.watch-board');
+    Route::put('maps/{map}/intel-groups', [WatchBoardController::class, 'linkGroup'])->middleware('throttle:60,1')->name('maps.intel-groups.update');
     Route::get('map-solarsystems/{mapSolarsystem}/intel', [SystemIntelController::class, 'show'])->name('map-solarsystems.intel.show');
     Route::post('map-solarsystems/{mapSolarsystem}/intel/structures', [SystemIntelController::class, 'storeStructure'])->name('map-solarsystems.intel.structures.store');
     Route::post('map-solarsystems/{mapSolarsystem}/intel/structures/import', [SystemIntelController::class, 'importStructures'])->middleware('throttle:60,1')->name('map-solarsystems.intel.structures.import');
