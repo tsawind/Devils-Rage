@@ -377,7 +377,7 @@ final class SystemIntelligence
     /**
      * Owners written on the map's structures in this system: as written, by their lower-case name.
      *
-     * @return Collection<string, string>
+     * @return Collection<string, non-empty-string>
      */
     private static function structureOwners(?Map $map, int $solarsystemId): Collection
     {
@@ -399,7 +399,7 @@ final class SystemIntelligence
     /**
      * The alliance each owner is in, for the corporations the mapper knows.
      *
-     * @param  Collection<string, string>  $owners
+     * @param  Collection<string, non-empty-string>  $owners
      * @return array<string, int>
      */
     private static function ownerAlliances(Collection $owners): array
