@@ -20,7 +20,8 @@ C=(docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-com
 free_gb() { df --output=avail -BG / | tail -1 | tr -dc '0-9'; }
 
 IFS=' ' read -r -t 20 COMMIT REGISTRY_USER REGISTRY_TOKEN || true
-if ! [[ "${COMMIT:-}" =~ ^[0-9a-f]{40}$ && "${REGISTRY_USER:-}" =~ ^[A-Za-z0-9_.\[\]-]+$ && -n "${REGISTRY_TOKEN:-}" ]]; then
+USER_LIKE='^[][A-Za-z0-9_.-]+$'
+if ! [[ "${COMMIT:-}" =~ ^[0-9a-f]{40}$ && "${REGISTRY_USER:-}" =~ $USER_LIKE && -n "${REGISTRY_TOKEN:-}" ]]; then
     echo "!! No commit or pass came along: run this from the Server workflow."
     exit 1
 fi
