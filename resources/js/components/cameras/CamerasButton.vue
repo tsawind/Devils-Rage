@@ -4,7 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useCameras } from '@/composables/useCameras';
 import { openCameraPreview } from '@/lib/cameras/preview';
 import { cameraClientFor, cameraPlaceName, controlCameraClient, startWatching, useCameraClients } from '@/composables/useCameraClients';
-import { appHasCameras, appRunsCamerasHidden, openAppCameraWindow } from '@/lib/cameras/appAudio';
+import { appDrawsBoxes, appHasCameras, appRunsCamerasHidden, editClientBoxes, openAppCameraWindow } from '@/lib/cameras/appAudio';
 import { appEveWindows, type TAppWindow } from '@/lib/cameras/appCapture';
 import { appSignal, inDesktopApp } from '@/lib/desktopApp';
 import { Video } from 'lucide-vue-next';
@@ -44,6 +44,7 @@ function inBrowser(event: MouseEvent, path: string): void {
  * here; the watching runs in the app without a window. "Boxes and settings" still opens it.
  */
 const hidden = appRunsCamerasHidden();
+const drawsBoxes = appDrawsBoxes();
 const eveClients = ref<TAppWindow[] | null>(null);
 const { places } = useCameraClients();
 const starting = ref<string | null>(null);
@@ -121,6 +122,16 @@ const KIND_LABEL: Record<string, string> = { hole: 'Hole', structure: 'Structure
                             <option v-for="place in places.systems" :key="`s${place.id}`" :value="`s:${place.id}`">{{ place.name }}</option>
                         </optgroup>
                     </select>
+                    <button
+                        v-if="drawsBoxes"
+                        type="button"
+                        class="shrink-0 rounded border border-border px-1.5 py-1 hover:bg-muted disabled:opacity-40"
+                        :disabled="client.minimized"
+                        title="Where it watches the hole, overview, probe scanner and local: drawn on the client itself"
+                        @click.prevent="editClientBoxes(client.name)"
+                    >
+                        Boxes
+                    </button>
                 </label>
                 <p v-if="problem" class="text-red-300">{{ problem }}</p>
             </div>
@@ -139,9 +150,9 @@ const KIND_LABEL: Record<string, string> = { hole: 'Hole', structure: 'Structure
                     target="_blank"
                     rel="noopener"
                     class="flex-1 rounded border border-purple-700 bg-purple-900/40 px-2 py-1 text-center text-xs text-purple-100 hover:bg-purple-800/60"
-                    :title="inApp ? 'Opens in your browser (Chrome / Edge): the app can\'t share a window yet' : undefined"
+                    :title="inApp ? 'Opens in your browser (Chrome / Edge): the app can\'t share a window yet' : drawsBoxes ? 'Guests, quality and sound: the only thing left in a window of its own' : undefined"
                     @click="(event: MouseEvent) => inBrowser(event, MapCameraController.share(mapSlug).url)"
-                    >{{ hidden ? 'Boxes and settings' : 'Share a camera' }}{{ inApp ? ' ↗' : '' }}</a
+                    >{{ drawsBoxes ? 'More settings' : hidden ? 'Boxes and settings' : 'Share a camera' }}{{ inApp ? ' ↗' : '' }}</a
                 >
             </div>
         </PopoverContent>

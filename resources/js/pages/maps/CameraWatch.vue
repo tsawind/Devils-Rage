@@ -2,7 +2,7 @@
 import MapCameraClientController from '@/actions/App/Http/Controllers/MapCameraClientController';
 import { appCameraControl } from '@/composables/useCameraClients';
 import SeoHead from '@/layouts/SeoHead.vue';
-import { closeAppCameraWindow } from '@/lib/cameras/appAudio';
+import { appDrawsBoxes, closeAppCameraWindow, editClientBoxes } from '@/lib/cameras/appAudio';
 import { jsonFetchWhy } from '@/lib/jsonFetch';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
@@ -47,6 +47,11 @@ async function pick(watch: 'hole' | 'structure' | 'system' | 'fleet', pin: strin
         await new Promise((resolve) => setTimeout(resolve, 2000));
     }
     busy.value = false;
+}
+
+function drawBoxes(): void {
+    editClientBoxes(props.client);
+    setTimeout(closeAppCameraWindow, 200);
 }
 
 function stop(): void {
@@ -128,6 +133,15 @@ onBeforeUnmount(() => {
             </button>
         </template>
         <div v-else class="text-xs text-neutral-500">The mapper doesn't know where {{ client }} is (log it in to the mapper, or it isn't online).</div>
+        <button
+            v-if="appDrawsBoxes()"
+            type="button"
+            class="mt-1 rounded border border-neutral-800 px-2 py-1 text-left hover:border-sky-500"
+            title="Where it watches the hole, overview, probe scanner and local: drawn on the client itself"
+            @click="drawBoxes()"
+        >
+            Set its boxes <span class="text-neutral-500">· on the client</span>
+        </button>
         <button type="button" class="mt-1 rounded border border-neutral-800 px-2 py-1 text-left text-neutral-400 hover:border-neutral-500" @click="stop()">
             Stop watching
         </button>

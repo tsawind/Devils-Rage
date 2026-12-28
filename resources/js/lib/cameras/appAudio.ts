@@ -31,6 +31,14 @@ export function appRunsCamerasHidden(): boolean {
     return Number((desktopApp() as TAppWithAudio | null)?.cameras ?? 0) >= 5;
 }
 
+/** 28 Dec: the app draws a client's boxes on the client itself (app cameras 6+). */
+export function appDrawsBoxes(): boolean {
+    return Number((desktopApp() as TAppWithAudio | null)?.cameras ?? 0) >= 6;
+}
+export function editClientBoxes(client: string): void {
+    appSignal(`camera-boxes-edit?client=${encodeURIComponent(client)}`);
+}
+
 /** Asks the app for its cameras / camera wall window (`background`: running, but not shown). */
 export function openAppCameraWindow(path: string, background = false): void {
     appSignal(`cameras?url=${encodeURIComponent(new URL(path, window.location.origin).href)}${background ? '&background=1' : ''}`);

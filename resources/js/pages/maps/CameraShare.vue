@@ -12,6 +12,8 @@ import SeoHead from '@/layouts/SeoHead.vue';
 import { BoxCamera, ClientRecorder, SoundEar, startBeat, type TBoxRect, type TDetectMode, type THit, type THitKind } from '@/lib/cameras/broadcaster';
 import { QUALITY, type TQuality, type TRelayPass } from '@/lib/cameras/rtc';
 import { appCaptures, appClientFeed, appClip, appEveWindows, appStill, appWatch, appWatches, watchEntry, type TAppFeed, type TAppWindow, type TFeedStatus, type TWatchList } from '@/lib/cameras/appCapture';
+import { boxesOf, readBoxes } from '@/lib/cameras/clientBoxes';
+import { BACK_MS, ClientPresence } from '@/lib/cameras/presence';
 import { clientOfWindowLabel, DEFAULT_STRICTNESS, defaultSetup } from '@/lib/cameras/setups';
 import { appActive, appClients, appClosesCameraWindow, appAudioErrors, appHasClientAudio, appWindows, closeAppCameraWindow, appLevels, learnFromClient, listenToClients, onAppHeard, onAppLearned, playingClient, refreshAppClients } from '@/lib/cameras/appAudio';
 import { appSignal, inDesktopApp } from '@/lib/desktopApp';
@@ -347,14 +349,47 @@ function pickAppClient(event: Event): void {
     select.value = '';
     if (name) shareAppClient(name);
 }
-/** Open the share window: the clients shared last time come back by themselves. */
-if (appCapture) {
-    onMounted(async () => {
-        await refreshAppWindows();
-        const open = new Set(appOpen.value.map((item) => item.name));
-        for (const client of loadSharedOnce) {
-            if (open.has(client)) shareAppClient(client);
+/**
+ * The clients shared last time come back by themselves, also when they open a bit later; one that
+ * closes or logs out stops watching (28 Dec, Tsa: logged out, and Luigi was still "recording").
+ */
+const PRESENCE_MS = 3000;
+const presence = new ClientPresence();
+let presenceTimer: ReturnType<typeof setInterval> | null = null;
+let looking = false;
+async function lookForClients(): Promise<void> {
+    if (looking) return;
+    looking = true;
+    try {
+        const open = await appEveWindows();
+        // The app didn't answer: that says nothing about the clients.
+        if (open === null) return;
+        appOpen.value = open;
+        const mine = sources.value.filter((item) => appFeeds.has(item.key));
+        const change = presence.look(open.map((item) => item.name), mine.map((item) => item.client), Date.now());
+        for (const client of change.close) {
+            const gone = mine.find((item) => item.client === client);
+            if (gone) closeSource(gone.key);
         }
+        for (const client of change.back) shareAppClient(client);
+        for (const client of change.forget) {
+            rememberOn(client, false);
+            setClientPin(client, '');
+        }
+    } finally {
+        looking = false;
+    }
+}
+if (appCapture) {
+    onMounted(() => {
+        // Left on long ago (the PC was off): its boxes come back, watching again is up to you.
+        if (Date.now() - lastAlive() > BACK_MS) for (const client of loadSharedOnce) rememberOn(client, false);
+        presence.expect(loadSharedOnce, Date.now());
+        void lookForClients();
+        presenceTimer = setInterval(() => void lookForClients(), PRESENCE_MS);
+    });
+    onBeforeUnmount(() => {
+        if (presenceTimer) clearInterval(presenceTimer);
     });
 }
 const FEED_TEXT: Record<TFeedStatus, string> = {
@@ -572,7 +607,17 @@ function details(box: TBox) {
 async function startBox(box: TBox): Promise<void> {
     const from = sourceOf(box);
     const element = from ? videos.get(from.key) : undefined;
-    if (!from || !element || runs.has(box.key) || roleOf(box) === 'hide') return;
+    if (!from || !element || runs.has(box.key) || startingBoxes.has(box.key) || roleOf(box) === 'hide') return;
+    startingBoxes.add(box.key);
+    try {
+        await startBoxNow(box, from, element);
+    } finally {
+        startingBoxes.delete(box.key);
+    }
+}
+/** Asked twice at once (the app and the mapper both pass an ask on): one camera, not two. */
+const startingBoxes = new Set<string>();
+async function startBoxNow(box: TBox, from: TSource, element: HTMLVideoElement): Promise<void> {
     const ask = () =>
         jsonFetchWhy<{ camera: { id: number }; publish: TRelayPass }>(MapCameraController.store(props.map.slug).url, 'POST', {
             ...details(box),
@@ -688,6 +733,10 @@ function closeSource(key: string): void {
     videos.delete(key);
     sources.value = sources.value.filter((candidate) => candidate.key !== key);
     if (currentKey.value === key) currentKey.value = sources.value[0]?.key ?? null;
+}
+function closeByHand(item: TSource): void {
+    closeSource(item.key);
+    presence.settle(item.client);
 }
 const liveIn = (item: TSource) => boxes.value.filter((box) => box.client === item.client && runs.get(box.key)?.state === 'live').length;
 
@@ -924,6 +973,22 @@ function rememberedOn(): Record<string, boolean> {
         return {};
     }
 }
+const ALIVE_KEY = `camera-alive-${props.map.id}`;
+/** When this page last ran (0: never, or before it kept that). */
+function lastAlive(): number {
+    try {
+        return Number(window.localStorage.getItem(ALIVE_KEY)) || 0;
+    } catch {
+        return 0;
+    }
+}
+function keepAlive(): void {
+    try {
+        window.localStorage.setItem(ALIVE_KEY, String(Date.now()));
+    } catch {
+        // Then clients left on don't come back on by themselves.
+    }
+}
 function rememberOn(client: string, on: boolean): void {
     try {
         window.localStorage.setItem(ON_KEY, JSON.stringify({ ...rememberedOn(), [client]: on }));
@@ -1052,10 +1117,66 @@ function cameraFromApp(event: Event): void {
     // yet is added from the app's own picture when it's turned on.
     void controlClient(detail.client, on, pin, typeof detail.watch === 'string' ? detail.watch : on ? 'app' : null);
 }
-useOnClient(() => window.addEventListener('devils-rage-app:camera', cameraFromApp));
+
+// 28 Dec (Tsa: no Share a camera screen): the boxes are drawn on the client itself. The app asks
+// for a client's boxes, lays them over it, and sends each change back.
+function boxesAsked(event: Event): void {
+    const client = (event as CustomEvent<{ client?: unknown }>).detail?.client;
+    if (typeof client !== 'string' || !client) return;
+    if (!boxes.value.some((box) => box.client === client)) applyDefaultSetup(client);
+    appSignal(`camera-boxes?client=${encodeURIComponent(client)}&list=${encodeURIComponent(JSON.stringify(boxesOf(boxes.value, client)))}`);
+}
+function boxesFromApp(event: Event): void {
+    const detail = (event as CustomEvent<{ client?: unknown; boxes?: unknown }>).detail;
+    const client = detail?.client;
+    if (typeof client !== 'string' || !client || !Array.isArray(detail?.boxes)) return;
+    const wanted = readBoxes(detail.boxes);
+    const on = clientOn(client);
+    for (const box of boxes.value.filter((item) => item.client === client && !wanted.some((want) => want.key === item.key))) removeBox(box);
+    for (const want of wanted) {
+        const { key, role, quiet, ...rest } = want;
+        const known = boxes.value.find((item) => item.key === key);
+        // A key of another client's, or a box that changed what it is: not from this list.
+        if (known && (known.client !== client || roleOf(known) !== role)) continue;
+        if (known) {
+            Object.assign(known, rest, { quietWhenFront: quiet });
+            if (roleOf(known) === 'camera' && known.kind === 'screen' && (known.w < 1 || known.h < 1)) known.kind = 'other';
+            const run = runs.get(key);
+            if (run) {
+                run.camera.rect = { x: known.x, y: known.y, w: known.w, h: known.h };
+                run.camera.resize();
+            }
+            continue;
+        }
+        boxes.value.push({
+            ...rest,
+            key,
+            role,
+            quietWhenFront: quiet,
+            kind: role === 'watch' ? 'watch' : 'other',
+            quality: '480p2',
+            onDemand: true,
+            pin: clientPin(client),
+            guests: [],
+            listen: role === 'watch' && want.detect === 'flash',
+            client,
+        });
+        const added = boxes.value[boxes.value.length - 1];
+        if (on && added.auto !== false) void startBox(added);
+    }
+}
+useOnClient(() => {
+    window.addEventListener('devils-rage-app:camera', cameraFromApp);
+    window.addEventListener('devils-rage-app:boxes-ask', boxesAsked);
+    window.addEventListener('devils-rage-app:boxes-set', boxesFromApp);
+    // What was asked while this page was still loading comes now.
+    appSignal('camera-ready');
+});
 
 onBeforeUnmount(() => {
     window.removeEventListener('devils-rage-app:camera', cameraFromApp);
+    window.removeEventListener('devils-rage-app:boxes-ask', boxesAsked);
+    window.removeEventListener('devils-rage-app:boxes-set', boxesFromApp);
     if (reportTimer) clearTimeout(reportTimer);
     void jsonFetch(MapCameraClientController.report(props.map.slug).url, 'PUT', { clients: [] });
 });
@@ -1191,6 +1312,7 @@ function beatOnce(now: number): void {
     if (now - lastHeartbeat > 30_000) {
         lastHeartbeat = now;
         if (sources.value.length) reportClients(false);
+        keepAlive();
         restIdle(Date.now());
         tellWatch();
         for (const run of runs.values()) {
@@ -1309,7 +1431,7 @@ const ROLE_STYLE: Record<TRole, { idle: string; selected: string; tag: string }>
                             <option v-if="!clientChoices.includes(item.client)" :value="item.client">{{ item.client }}</option>
                             <option v-for="name in clientChoices" :key="name" :value="name" :disabled="name !== item.client && sources.some((other) => other.client === name)">{{ name }}</option>
                         </select>
-                        <button type="button" class="rounded px-0.5 text-muted-foreground hover:text-red-400" title="Stop sharing this window" @click="closeSource(item.key)">✕</button>
+                        <button type="button" class="rounded px-0.5 text-muted-foreground hover:text-red-400" title="Stop sharing this window" @click="closeByHand(item)">✕</button>
                     </div>
                     <button v-if="!appCapture" type="button" class="rounded-md border border-dashed border-border px-2 py-1 text-muted-foreground hover:text-foreground" title="Share another client's window too" @click="pick('window')">+ Another EVE window</button>
                     <span v-for="(status, name) in feedStatus" v-show="FEED_TEXT[status]" :key="name" class="text-amber-300">{{ name }}: {{ FEED_TEXT[status] }}</span>
