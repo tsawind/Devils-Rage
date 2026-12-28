@@ -127,7 +127,7 @@ final class SystemIntelController extends Controller
         return response()->json([
             'added' => $result['added'],
             'updated' => $result['updated'],
-            'news' => $result['news'] ?? [],
+            ...(isset($result['news']) ? ['news' => $result['news']] : []),
             'structures' => array_map(fn (IntelStructure $structure): array => $this->structurePayload($structure), $result['structures']),
         ], $result['added'] === [] ? 200 : 201);
     }
@@ -167,7 +167,7 @@ final class SystemIntelController extends Controller
 
         // Patch 57: structures in a pasted D-scan are added (or marked seen) as well.
         if ($validated['kind'] === 'dscan') {
-            $this->importFrom($mapSolarsystem, $body, $this->who($user));
+            $this->importFrom($mapSolarsystem, $body, $this->who($user), isset($validated['pilot']));
         }
 
         if ($validated['kind'] === 'fit' && $structureId !== null) {
@@ -254,7 +254,7 @@ final class SystemIntelController extends Controller
     /**
      * @return array{added: list<int>, updated: list<int>, structures: list<IntelStructure>}
      */
-    private function importFrom(MapSolarsystem $mapSolarsystem, string $text, string $who): array
+    private function importFrom(MapSolarsystem $mapSolarsystem, string $text, string $who, bool $watcher = false): array
     {
         $added = [];
         $updated = [];
@@ -270,7 +270,7 @@ final class SystemIntelController extends Controller
                 && mb_strtolower((string) $structure->name) === mb_strtolower((string) $name));
 
             if ($match instanceof IntelStructure) {
-                $known = $match->seen_at->gt(now()->subHour());
+                $known = $watcher && $match->seen_at->gt(now()->subHour());
                 $match->fill(['seen_at' => now(), 'updated_by_name' => $who]);
                 if ($found['owner'] !== null && $match->owner === null) {
                     $match->owner = $found['owner'];
