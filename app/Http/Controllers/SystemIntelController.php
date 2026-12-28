@@ -65,6 +65,11 @@ final class SystemIntelController extends Controller
         $validated = $request->validate($this->structureRules());
         $who = $this->who($user);
 
+        $existing = $this->sameStructure($mapSolarsystem, (string) $validated['kind'], $validated['name'] ?? null);
+        if ($existing instanceof IntelStructure) {
+            return $this->addedAgain($mapSolarsystem, $existing, $this->structureFields($validated), $who);
+        }
+
         $structure = new IntelStructure([...$this->structureFields($validated), 'map_id' => $mapSolarsystem->map_id, 'solarsystem_id' => $mapSolarsystem->solarsystem_id, 'created_by_name' => $who, 'updated_by_name' => $who]);
         $structure->save();
         $this->log($mapSolarsystem, 'structure', sprintf('Added %s', $this->label($structure)), $who, $structure->id, ['action' => 'added', 'state' => $structure->state]);
@@ -265,6 +270,41 @@ final class SystemIntelController extends Controller
         }
 
         return ['added' => $added, 'updated' => $updated, 'structures' => $structures];
+    }
+
+    /** The same structure noted already: this system, kind and name (an unnamed one is always new). */
+    private function sameStructure(MapSolarsystem $mapSolarsystem, string $kind, ?string $name): ?IntelStructure
+    {
+        $wanted = mb_strtolower(mb_trim((string) $name));
+        if ($wanted === '') {
+            return null;
+        }
+
+        return IntelStructure::query()
+            ->where('map_id', $mapSolarsystem->map_id)
+            ->where('solarsystem_id', $mapSolarsystem->solarsystem_id)
+            ->where('kind', $kind)
+            ->get()
+            ->first(fn (IntelStructure $structure): bool => mb_strtolower(mb_trim((string) $structure->name)) === $wanted);
+    }
+
+    /**
+     * What was filled in goes onto the structure already there; blanks, and "online" (what a new one
+     * starts as), leave its details, state and timer alone.
+     *
+     * @param  array<string, mixed>  $fields
+     */
+    private function addedAgain(MapSolarsystem $mapSolarsystem, IntelStructure $structure, array $fields, string $who): JsonResponse
+    {
+        $given = array_filter($fields, fn (mixed $value): bool => $value !== null);
+        if ($given['state'] === 'online') {
+            unset($given['state']);
+        }
+        $structure->fill([...$given, 'updated_by_name' => $who]);
+        $structure->save();
+        $this->log($mapSolarsystem, 'structure', sprintf('%s: updated (added again)', $this->label($structure)), $who, $structure->id, ['action' => 'updated', 'state' => $structure->state]);
+
+        return response()->json(['structure' => $this->structurePayload($structure)]);
     }
 
     private function belongs(MapSolarsystem $mapSolarsystem, IntelStructure $structure): void

@@ -7,6 +7,7 @@ import { jsonFetch } from '@/lib/jsonFetch';
 import type { TSystemIntelligence } from '@/types/models';
 import { APP_COPY_EVENT, APP_INTEL_EVENT, type TAppScan } from '@/lib/desktopApp';
 import { readCopiedText } from '@/lib/structureText';
+import { eveTimerText, parseStructureTimer, timerLeft } from '@/lib/structureTimer';
 import { driverHeaders } from '@/lib/windowDriver';
 import { useElementSize, useEventListener } from '@vueuse/core';
 import { computed, reactive, ref, watch } from 'vue';
@@ -143,8 +144,49 @@ const form = reactive({
 });
 const saving = ref(false);
 
+/** The timer as typed ("1d 23h", "30 Dec 17:30"); `form.timer_at` is when it ends, set as you type. */
+const timerText = ref('');
+const timerUnread = computed(() => timerText.value.trim() !== '' && !form.timer_at);
+const TIMERLESS_STATES = ['online', 'abandoned', 'offline', 'gone'];
+function onTimerText(): void {
+    form.timer_at = parseStructureTimer(timerText.value)?.toISOString() ?? '';
+}
+/** Local time next to EVE's: "Wed 10:29 AM". */
+const yourTime = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** A timer state replaces "Low power", so the note keeps that; a state without a timer clears the timer. */
+function pickState(state: string): void {
+    if (form.state === 'low_power' && (state === 'armor_timer' || state === 'hull_timer') && !/low power/i.test(form.note)) {
+        form.note = form.note.trim() ? `Low power. ${form.note.trim()}` : 'Low power';
+    }
+    if (TIMERLESS_STATES.includes(state)) {
+        form.timer_at = '';
+        timerText.value = '';
+    }
+    form.state = state;
+}
+
+/** The Timer button on a structure: type the time, pick armor or hull, done. */
+const timing = ref<number | null>(null);
+function startTimer(structure: TStructure): void {
+    startStructure(structure);
+    editing.value = null;
+    timing.value = structure.id;
+    timerText.value = '';
+    form.timer_at = '';
+}
+async function saveTimer(state: 'armor_timer' | 'hull_timer'): Promise<void> {
+    if (!form.timer_at || timing.value === null) return;
+    pickState(state);
+    editing.value = timing.value;
+    timing.value = null;
+    await saveStructure();
+}
+
 function startStructure(structure: TStructure | null): void {
     editing.value = structure ? structure.id : 'new';
+    timing.value = null;
+    timerText.value = structure?.timer_at ? eveTimerText(structure.timer_at) : '';
     Object.assign(form, {
         kind: structure?.kind ?? 'astrahus',
         name: structure?.name ?? '',
@@ -152,7 +194,7 @@ function startStructure(structure: TStructure | null): void {
         location: structure?.location ?? '',
         state: structure?.state ?? 'online',
         vulnerable_window: structure?.vulnerable_window ?? '',
-        timer_at: structure?.timer_at ? structure.timer_at.slice(0, 16) : '',
+        timer_at: structure?.timer_at ?? '',
         fit: structure?.fit ?? '',
         note: structure?.note ?? '',
     });
@@ -166,8 +208,7 @@ function structureBody(): Record<string, string | null> {
         location: form.location.trim() || null,
         state: form.state,
         vulnerable_window: form.vulnerable_window.trim() || null,
-        // The input is EVE time (UTC).
-        timer_at: form.timer_at ? `${form.timer_at}:00Z` : null,
+        timer_at: form.timer_at || null,
         fit: form.fit.trim() || null,
         note: form.note.trim() || null,
     };
@@ -504,14 +545,21 @@ const KIND_BADGES: Record<string, string> = {
                                     type="button"
                                     class="rounded border px-2 py-1"
                                     :class="form.state === state ? 'border-amber-500 bg-amber-950 text-amber-100' : 'border-border text-muted-foreground'"
-                                    @click="form.state = state"
+                                    @click="pickState(state)"
                                 >
                                     {{ STATE_LABELS[state] ?? state }}
                                 </button>
                             </div>
-                            <label v-if="form.state === 'armor_timer' || form.state === 'hull_timer' || form.state === 'anchoring' || form.state === 'unanchoring'" class="flex flex-col gap-1 text-muted-foreground"
-                                >Timer ends (EVE time)<input v-model="form.timer_at" type="datetime-local" class="rounded border border-border bg-background px-2 py-1 text-foreground"
-                            /></label>
+                            <label v-if="!TIMERLESS_STATES.includes(form.state)" class="flex flex-col gap-1 text-muted-foreground"
+                                >Timer: time left, or when it ends (EVE time)<input
+                                    v-model="timerText"
+                                    placeholder="1d 23h 30m, or 30 Dec 17:30"
+                                    class="rounded border border-border bg-background px-2 py-1 text-foreground"
+                                    @input="onTimerText"
+                                />
+                                <span v-if="form.timer_at" class="text-[11px] text-amber-300">Ends {{ eveTimerText(form.timer_at) }} EVE · {{ yourTime(form.timer_at) }} your time · {{ timerLeft(form.timer_at) }}</span>
+                                <span v-else-if="timerUnread" class="text-[11px] text-red-300">Can't read that. Try "1d 23h" or "30 Dec 17:30".</span>
+                            </label>
                             <label class="flex flex-col gap-1 text-muted-foreground"
                                 >Fit (paste a scan or the fitting)<textarea v-model="form.fit" rows="4" class="rounded border border-border bg-background px-2 py-1 font-mono text-foreground"
                             /></label>
@@ -520,7 +568,7 @@ const KIND_BADGES: Record<string, string> = {
                                 <span class="text-[11px] text-muted-foreground">Saved now, in the log; older versions stay in the log.</span>
                                 <div class="flex-1" />
                                 <button type="button" class="rounded border border-border px-3 py-1" @click="editing = null">Cancel</button>
-                                <button type="submit" :disabled="saving" class="rounded bg-red-700 px-3 py-1 font-semibold text-white disabled:opacity-50">Save</button>
+                                <button type="submit" :disabled="saving || timerUnread" class="rounded bg-red-700 px-3 py-1 font-semibold text-white disabled:opacity-50">Save</button>
                             </div>
                         </form>
 
@@ -537,17 +585,31 @@ const KIND_BADGES: Record<string, string> = {
                                 <span v-if="structure.owner">Owner <b class="text-foreground">{{ structure.owner }}</b></span>
                                 <span v-if="structure.location">{{ structure.location }}</span>
                                 <span v-if="structure.vulnerable_window">Vulnerable <b class="text-amber-300">{{ structure.vulnerable_window }}</b></span>
-                                <span v-if="structure.timer_at">Timer ends <b class="text-amber-300">{{ eveTime(structure.timer_at) }}</b></span>
+                                <span v-if="structure.timer_at">Timer ends <b class="text-amber-300">{{ eveTimerText(structure.timer_at) }} EVE</b> · {{ yourTime(structure.timer_at) }} your time · {{ timerLeft(structure.timer_at) }}</span>
                                 <span v-if="structure.fit">Fit: {{ structure.fit.split('\n').filter(Boolean).length }} modules</span>
                             </div>
                             <p v-if="structure.note" class="text-muted-foreground">{{ structure.note }}</p>
                             <div v-if="canEdit" class="flex flex-wrap gap-1">
                                 <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-muted" @click="seenNow(structure)">Seen now</button>
+                                <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-muted" @click="timing === structure.id ? (timing = null) : startTimer(structure)">Timer</button>
                                 <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-muted" @click="startStructure(structure)">Edit</button>
                                 <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-muted" @click="startEntry('fit', structure.id)">Fit</button>
                                 <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-muted" @click="startEntry('screenshot', structure.id)">Screenshot</button>
                                 <button type="button" class="rounded border border-border px-2 py-0.5 text-red-300 hover:bg-red-950" @click="removeStructure(structure)">Remove</button>
                             </div>
+                            <form v-if="timing === structure.id" class="flex flex-wrap items-center gap-1" @submit.prevent>
+                                <input
+                                    v-model="timerText"
+                                    aria-label="Time left, or when it ends (EVE time)"
+                                    placeholder="1d 23h 30m, or 30 Dec 17:30"
+                                    class="min-w-40 flex-1 rounded border border-border bg-background px-2 py-1 text-foreground"
+                                    @input="onTimerText"
+                                />
+                                <button type="button" :disabled="saving || !form.timer_at" class="rounded border border-amber-700 px-2 py-1 text-amber-100 disabled:opacity-40" @click="saveTimer('armor_timer')">Armor</button>
+                                <button type="button" :disabled="saving || !form.timer_at" class="rounded border border-red-700 px-2 py-1 text-red-100 disabled:opacity-40" @click="saveTimer('hull_timer')">Hull</button>
+                                <span v-if="form.timer_at" class="w-full text-[11px] text-amber-300">Ends {{ eveTimerText(form.timer_at) }} EVE · {{ yourTime(form.timer_at) }} your time</span>
+                                <span v-else-if="timerUnread" class="w-full text-[11px] text-red-300">Can't read that. Try "1d 23h" or "30 Dec 17:30".</span>
+                            </form>
                         </div>
                     </section>
                 </div>

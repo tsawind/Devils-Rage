@@ -62,6 +62,27 @@ it('adds a structure, logs it, and changes to it are logged too', function () {
         ->and(IntelEntry::query()->where('intel_structure_id', $structure->id)->count())->toBe(3);
 });
 
+it('puts a structure added a second time onto the one already there', function () {
+    $map = Map::factory()->create();
+    actingAs(intelMember($map));
+    $system = placeMapSolarsystem($map, 31000501);
+    $add = fn (array $fields) => postJson(route('map-solarsystems.intel.structures.store', $system), ['kind' => 'fortizar', 'name' => 'J142631 - black hole', 'state' => 'online', ...$fields]);
+
+    $first = $add(['owner' => 'Free Mercenary Space Corporation'])->assertCreated()->json('structure.id');
+    $add(['name' => 'j142631 - Black Hole', 'state' => 'hull_timer', 'timer_at' => '2026-12-30T17:29:01.000Z'])->assertOk()->assertJsonPath('structure.id', $first);
+    $add([])->assertOk()->assertJsonPath('structure.id', $first);
+
+    $structure = IntelStructure::query()->sole();
+    expect($structure->state)->toBe('hull_timer')
+        ->and($structure->owner)->toBe('Free Mercenary Space Corporation')
+        ->and($structure->timer_at?->toIso8601String())->toBe('2026-12-30T17:29:01+00:00');
+
+    $add(['kind' => 'athanor'])->assertCreated();
+    $add(['name' => null])->assertCreated();
+    $add(['name' => null])->assertCreated();
+    expect(IntelStructure::query()->count())->toBe(4);
+});
+
 it('reads a pasted D-scan and keeps it in the log; a fit goes onto its structure', function () {
     $map = Map::factory()->create();
     actingAs(intelMember($map));
