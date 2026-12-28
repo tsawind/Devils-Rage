@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\Permission;
 use App\Models\Character;
+use App\Models\Alliance;
 use App\Models\Corporation;
 use App\Models\IntelStructure;
 use App\Models\Killmail;
@@ -117,6 +118,35 @@ it('counts the owner of a structure in our intel as living there', function () {
 
     expect($intel['residents'][0]['name'])->toBe('E85 Holding Services')
         ->and($intel['residents'][0]['evidence'])->toContain('owns a structure');
+});
+
+it('ties a structure owner to its alliance, and lists an owner nothing here is known about', function () {
+    makeSolarsystem(31000600);
+    intelligenceTypes();
+    $map = Map::factory()->create();
+    $alliance = (int) Alliance::factory()->create(['name' => '4Crabs Tavern', 'ticker' => 'TAVER'])->id;
+    $corporation = (int) Corporation::factory()->create(['name' => 'Sargos Corporation'])->id;
+    Corporation::factory()->create(['name' => 'Free Mercenary Space Corporation', 'alliance_id' => $alliance]);
+    intelligenceKill(210, 2, 98_000_999, 12011, [$corporation]);
+    $kill = Killmail::query()->findOrFail(210);
+    $data = json_decode((string) json_encode($kill->data), true);
+    $data['attackers'][0]['alliance_id'] = $alliance;
+    $kill->update(['data' => $data]);
+    foreach (['Free Mercenary Space Corporation', 'Nobody Heard Of'] as $owner) {
+        IntelStructure::query()->create(['map_id' => $map->id, 'solarsystem_id' => 31000600, 'kind' => 'fortizar', 'owner' => $owner, 'state' => 'low_power', 'seen_at' => now()]);
+    }
+
+    $intel = SystemIntelligence::for(31000600, $map);
+
+    expect(array_column($intel['residents'], 'name'))->toBe(['4Crabs Tavern'])
+        ->and($intel['residents'][0]['evidence'])->toContain('owns a structure as Free Mercenary Space Corporation')
+        ->and($intel['owners'])->toBe(['Nobody Heard Of']);
+
+    Killmail::query()->delete();
+    $intel = SystemIntelligence::for(31000600, $map);
+    expect($intel['residents'])->toBe([])
+        ->and($intel['owners'])->toBe(['Free Mercenary Space Corporation', 'Nobody Heard Of'])
+        ->and($intel['status']['label'])->toBe('Lived in · structures in your intel');
 });
 
 it('leaves NPC kills and NPC corporations out', function () {

@@ -245,6 +245,8 @@ export type TSystemIntelligence = {
     week: { kills: number; losses: number; days: number };
     us: { kills: number; losses: number } | null;
     residents: TIntelGroup[];
+    /** Owners of structures in the map's intel that no kill here ties to a group. */
+    owners?: string[];
     hunters: TIntelGroup[];
     passers: TIntelGroup[];
     basis: 'residents' | 'hostiles';

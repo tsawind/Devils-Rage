@@ -24,6 +24,8 @@ use Illuminate\Support\Collection;
  * - Lives here: seen on 4+ days with a home sign (lost a structure, miner, hauler or Orca here,
  *   flew capitals here, or owns a structure in the map's intel), or 8+ days with 3+ losses.
  * - Lived here: a resident that lost its structure here and was not seen after (evicted?).
+ *   A structure's owner is matched by corporation, by ticker, or by the alliance its corporation is in;
+ *   one with no kills here is listed as an owner of its own.
  * - Hunts here: kills here on 2+ days, no more losses than kills, no home sign.
  * - Passed through: everyone else.
  *
@@ -183,6 +185,8 @@ final class SystemIntelligence
 
         $names = self::names(array_values($entities));
         $owners = self::structureOwners($map, $solarsystemId);
+        $ownerAlliances = self::ownerAlliances($owners);
+        $matchedOwners = [];
 
         $now = CarbonImmutable::now();
         $residents = [];
@@ -199,9 +203,14 @@ final class SystemIntelligence
             if ($entity['capitals'] > 0) {
                 $signs[] = 'flew capitals';
             }
-            $ownsStructure = $owners->first(fn (string $owner): bool => $owner === mb_strtolower($name) || ($ticker !== null && $owner === mb_strtolower($ticker)));
-            if ($ownsStructure !== null) {
-                $signs[] = 'owns a structure (your intel)';
+            $owned = $owners->filter(fn (string $written, string $owner): bool => $owner === mb_strtolower($name)
+                || ($ticker !== null && $owner === mb_strtolower($ticker))
+                || ($entity['type'] === 'alliance' && ($ownerAlliances[$owner] ?? null) === $entity['id']));
+            $ownsStructure = $owned->isNotEmpty();
+            if ($ownsStructure) {
+                array_push($matchedOwners, ...$owned->keys()->all());
+                $corporations = $owned->reject(fn (string $written, string $owner): bool => $owner === mb_strtolower($name) || $owner === mb_strtolower((string) $ticker));
+                $signs[] = $corporations->isEmpty() ? 'owns a structure (your intel)' : sprintf('owns a structure as %s (your intel)', $corporations->implode(', '));
             }
             arsort($entity['ships']);
             $ships = array_slice(array_keys($entity['ships']), 0, 4);
@@ -217,13 +226,13 @@ final class SystemIntelligence
                 'ships' => $ships,
             ];
 
-            $resident = ($days >= 4 && $signs !== []) || ($days >= 8 && $entity['losses'] >= 3) || $ownsStructure !== null;
+            $resident = ($days >= 4 && $signs !== []) || ($days >= 8 && $entity['losses'] >= 3) || $ownsStructure;
             if ($resident) {
                 $lostAt = $entity['structure_lost_at'];
-                $evicted = $lostAt instanceof CarbonImmutable && $entity['last']->lte($lostAt->addDay()) && $ownsStructure === null;
+                $evicted = $lostAt instanceof CarbonImmutable && $entity['last']->lte($lostAt->addDay()) && ! $ownsStructure;
                 $residents[] = [...$base,
                     'role' => $evicted ? 'former' : 'resident',
-                    'confidence' => ($days >= 8 || count($signs) >= 2 || $ownsStructure !== null) ? 'sure' : 'likely',
+                    'confidence' => ($days >= 8 || count($signs) >= 2 || $ownsStructure) ? 'sure' : 'likely',
                     'evidence' => $evicted
                         ? sprintf('lost its %s on %s, nothing since', $entity['structure_lost'], $lostAt->format('M j'))
                         : implode(' · ', array_filter([sprintf('%d of %d days', $days, self::DAYS), ...$signs, $ships === [] ? null : 'flies '.implode(', ', array_slice($ships, 0, 3))])),
@@ -241,6 +250,8 @@ final class SystemIntelligence
         usort($hunters, fn (array $a, array $b): int => [$b['days'], $b['kills']] <=> [$a['days'], $a['kills']]);
         usort($passers, fn (array $a, array $b): int => $b['last_seen'] <=> $a['last_seen']);
 
+        $ourNames = self::friendlyNames($friendlyCorps, $friendlyAlliances);
+        $otherOwners = $owners->except([...$matchedOwners, ...$ourNames])->values()->all();
         $living = array_values(array_filter($residents, fn (array $resident): bool => $resident['role'] === 'resident'));
         $basis = $living !== [] ? $living : [...$residents, ...$hunters, ...$passers];
         $hours = array_fill(0, 24, 0);
@@ -284,12 +295,13 @@ final class SystemIntelligence
         return [
             'kills' => count($rows),
             'since' => $since->toDateString(),
-            'status' => self::status($living, $residents, $hunters, $lastHostile, $now),
+            'status' => self::status($living, $residents, $hunters, $lastHostile, $now, $otherOwners !== []),
             'capitals' => array_filter($entities, fn (array $entity): bool => $entity['capitals'] > 0) !== [],
             'last_hostile_at' => $lastHostile,
             'week' => ['kills' => $week['kills'], 'losses' => $week['losses'], 'days' => count($week['days'])],
             'us' => $friendlyCorps === [] && $friendlyAlliances === [] ? null : ['kills' => $us['kills'], 'losses' => $us['losses']],
             'residents' => array_map($strip, $residents),
+            'owners' => $otherOwners,
             'hunters' => array_map($strip, array_slice($hunters, 0, 8)),
             'passers' => array_map($strip, array_slice($passers, 0, 12)),
             'basis' => $living !== [] ? 'residents' : 'hostiles',
@@ -363,9 +375,9 @@ final class SystemIntelligence
     }
 
     /**
-     * Owners written on the map's structures in this system, lower case.
+     * Owners written on the map's structures in this system: as written, by their lower-case name.
      *
-     * @return Collection<int, lowercase-string>
+     * @return Collection<string, string>
      */
     private static function structureOwners(?Map $map, int $solarsystemId): Collection
     {
@@ -379,8 +391,45 @@ final class SystemIntelligence
             ->whereNotNull('owner')
             ->whereNotIn('state', ['gone', 'abandoned'])
             ->pluck('owner')
-            ->map(fn (mixed $owner): string => mb_strtolower(mb_trim((string) $owner)))
-            ->values();
+            ->map(fn (mixed $owner): string => mb_trim((string) $owner))
+            ->reject(fn (string $owner): bool => $owner === '')
+            ->keyBy(fn (string $owner): string => mb_strtolower($owner));
+    }
+
+    /**
+     * The alliance each owner is in, for the corporations the mapper knows.
+     *
+     * @param  Collection<string, string>  $owners
+     * @return array<string, int>
+     */
+    private static function ownerAlliances(Collection $owners): array
+    {
+        if ($owners->isEmpty()) {
+            return [];
+        }
+
+        $alliances = [];
+        foreach (Corporation::query()->whereIn('name', $owners->values()->all())->whereNotNull('alliance_id')->get(['id', 'name', 'alliance_id']) as $corporation) {
+            $alliances[mb_strtolower((string) $corporation->name)] = (int) $corporation->alliance_id;
+        }
+
+        return $alliances;
+    }
+
+    /**
+     * @param  list<int>  $corporations
+     * @param  list<int>  $alliances
+     * @return list<string>
+     */
+    private static function friendlyNames(array $corporations, array $alliances): array
+    {
+        $names = [];
+        foreach ([...Corporation::query()->whereKey($corporations)->get(['id', 'name', 'ticker']), ...Alliance::query()->whereKey($alliances)->get(['id', 'name', 'ticker'])] as $organisation) {
+            $names[] = mb_strtolower((string) $organisation->name);
+            $names[] = mb_strtolower((string) $organisation->ticker);
+        }
+
+        return $names;
     }
 
     /**
@@ -389,7 +438,7 @@ final class SystemIntelligence
      * @param  list<array<string, mixed>>  $hunters
      * @return array{label: string, tone: string}
      */
-    private static function status(array $living, array $residents, array $hunters, ?string $lastHostile, CarbonImmutable $now): array
+    private static function status(array $living, array $residents, array $hunters, ?string $lastHostile, CarbonImmutable $now, bool $ownedByOthers = false): array
     {
         $lastResident = array_reduce($living, fn (?string $carry, array $entity): ?string => $carry === null || $entity['last_seen'] > $carry ? $entity['last_seen'] : $carry);
         if ($lastResident !== null) {
@@ -398,6 +447,9 @@ final class SystemIntelligence
             return $at->gte($now->subDays(3))
                 ? ['label' => 'Lived in · active '.$at->diffForHumans($now, short: true, syntax: \Carbon\CarbonInterface::DIFF_RELATIVE_TO_NOW), 'tone' => 'red']
                 : ['label' => 'Lived in · quiet for '.$at->diffForHumans($now, short: true, syntax: \Carbon\CarbonInterface::DIFF_ABSOLUTE), 'tone' => 'amber'];
+        }
+        if ($ownedByOthers) {
+            return ['label' => 'Lived in · structures in your intel', 'tone' => 'amber'];
         }
         $recentHunt = array_filter($hunters, fn (array $hunter): bool => CarbonImmutable::parse($hunter['last_seen'])->gte($now->subDays(7)));
         if ($recentHunt !== []) {

@@ -79,7 +79,11 @@ const whose = computed(() => (intel.basis === 'residents' ? 'Their' : 'Hostile')
 
         <section class="flex flex-col gap-1.5">
             <h4 class="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Lives here</h4>
-            <p v-if="!intel.residents.length" class="text-muted-foreground">No one else: no hostile group with home signs (structures, miners, haulers, capitals) here.</p>
+            <div v-if="intel.owners?.length" class="rounded-md border border-border bg-muted/30 p-2">
+                <span class="font-semibold text-foreground">{{ intel.owners.join(', ') }}</span>
+                <span class="text-muted-foreground"> · owns a structure (your intel), no kills here in 90 days</span>
+            </div>
+            <p v-else-if="!intel.residents.length" class="text-muted-foreground">No one else: no hostile group with home signs (structures, miners, haulers, capitals) here.</p>
             <div v-for="group in intel.residents" :key="`${group.type}${group.id}`" class="flex flex-col gap-1 rounded-md border border-border bg-muted/30 p-2">
                 <div class="flex flex-wrap items-center gap-2">
                     <AllianceLogo v-if="group.type === 'alliance'" :alliance_id="group.id" :alliance_name="group.name" :size="32" class="size-5 shrink-0 rounded" />
