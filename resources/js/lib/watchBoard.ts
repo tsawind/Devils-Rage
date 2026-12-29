@@ -27,6 +27,7 @@ export type TVisitor = {
     id: number;
     ship: string;
     type: string;
+    type_id: number;
     pilot: string | null;
     pilot_id: number | null;
     /** here: on the latest scan · crossed / back: jumps seen on a watched hole · missing: off the scans · elsewhere: its system left the map */

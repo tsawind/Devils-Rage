@@ -41,7 +41,7 @@ it('finds the holes nobody watches', () => {
 
 describe('where a visitor is', () => {
     const at = (time: string) => `2026-12-29T${time}:00+00:00`;
-    const prospect: TVisitor = { id: 1, ship: 'P-2', type: 'Prospect', pilot: null, pilot_id: null, state: 'here', map_solarsystem_id: 1, system: 'Daisy', seen_at: at('22:42'), missing_at: null, crossings: [], watched: [], open: [], sightings: [] };
+    const prospect: TVisitor = { id: 1, ship: 'P-2', type: 'Prospect', type_id: 33697, pilot: null, pilot_id: null, state: 'here', map_solarsystem_id: 1, system: 'Daisy', seen_at: at('22:42'), missing_at: null, crossings: [], watched: [], open: [], sightings: [] };
     const say = (fields: Partial<TVisitor>) => visitorVerdict({ ...prospect, ...fields }, (name) => (name === 'D' ? 'Delta' : name));
 
     it('on the latest scan', () => {

@@ -209,7 +209,9 @@ final class VisitorTracker
             ->whereNotNull('pinned_at')
             ->get(['id', 'map_connection_id', 'signature_id', 'pinned_at']);
 
-        return $visitors->map(function (MapVisitor $visitor) use ($systems, $doors, $events, $cameras): array {
+        $typeIds = Type::query()->whereIn('name', $visitors->pluck('ship_type')->unique()->all())->pluck('id', 'name');
+
+        return $visitors->map(function (MapVisitor $visitor) use ($systems, $doors, $events, $cameras, $typeIds): array {
             $system = $systems->get($visitor->last_solarsystem_id);
             $watched = [];
             $open = [];
@@ -238,6 +240,7 @@ final class VisitorTracker
                 'id' => $visitor->id,
                 'ship' => $visitor->ship_name,
                 'type' => $visitor->ship_type,
+                'type_id' => (int) $typeIds->get($visitor->ship_type, 0),
                 'pilot' => $visitor->pilot_name,
                 'pilot_id' => $visitor->pilot_id,
                 'state' => self::state($system instanceof MapSolarsystem, $crossings, $missing !== null),

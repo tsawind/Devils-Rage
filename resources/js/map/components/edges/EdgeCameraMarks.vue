@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useCameras } from '@/composables/useCameras';
 import { activityLabel } from '@/lib/cameras/activations';
+import { openJumpCard } from '@/lib/cameras/jumpCard';
 import { openCameraPreview } from '@/lib/cameras/preview';
 import type { Vec2 } from '@/map/core/types';
 import { computed } from 'vue';
@@ -59,12 +60,12 @@ function open(event: MouseEvent): void {
             :height="24 * scale"
             class="pointer-events-auto cursor-pointer overflow-visible"
             @pointerdown.stop
-            @click.stop="open"
+            @click.stop="(event: MouseEvent) => activity && openJumpCard(activity.newest.eventId, event.clientX, event.clientY)"
         >
             <div
                 :style="{ width: `${popupWidth}px`, height: '24px', transform: `scale(${scale})`, transformOrigin: '0 0' }"
                 class="relative flex items-center justify-center"
-                :title="`Seen by ${activity.cameras.join(', ')} — hold cloak until the countdown ends. Click: watch`"
+                :title="`Seen by ${activity.cameras.join(', ')} — hold cloak until the countdown ends. Click: what happened`"
             >
                 <span v-if="fresh" class="absolute inset-0 animate-ping rounded-full bg-fuchsia-500/50" />
                 <span
