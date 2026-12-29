@@ -28,6 +28,7 @@ import { useMapEffects } from '@/composables/useMapEffects';
 import { getMapChannelName, getUserChannelName } from '@/const/channels';
 import { CameraActivityEvent, CameraClientsChangedEvent, CamerasChangedEvent, IntelChangedEvent, KillmailReceivedEvent, KnownHomeConnectedEvent } from '@/const/events';
 import CameraPreview from '@/components/cameras/CameraPreview.vue';
+import JumpCard from '@/components/cameras/JumpCard.vue';
 import useUser from '@/composables/useUser';
 import { refreshCameraClients, useCameraClients } from '@/composables/useCameraClients';
 import { noteActivity, refreshCamerasSoon, startCameraFeed, stopCameraFeed, type TCameraActivityBroadcast } from '@/composables/useCameras';
@@ -505,5 +506,6 @@ const handleResizeEnd = () => {
         <PopOutWindow :map="resolvedMap" :config="config" />
         <!-- Patch 62: a camera's little live window (from a 📹) -->
         <CameraPreview />
+        <JumpCard />
     </AppLayout>
 </template>

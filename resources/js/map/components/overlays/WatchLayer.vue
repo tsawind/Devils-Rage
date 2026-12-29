@@ -23,6 +23,7 @@ import MapCameraEventController from '@/actions/App/Http/Controllers/MapCameraEv
 import { controlCameraClient, useCameraClients, type TCameraClient } from '@/composables/useCameraClients';
 import { refreshCameras, useCameras, type TCamera, type TCameraEvent } from '@/composables/useCameras';
 import { stampTime } from '@/lib/cameras/broadcaster';
+import { openJumpCard } from '@/lib/cameras/jumpCard';
 import { openCameraPreview } from '@/lib/cameras/preview';
 
 // Patch 39: the person behind a name (hover: main and character).
@@ -246,6 +247,10 @@ function recentCamera(item: TWatched): TCameraEvent[] {
         .filter((event) => event.map_connection_id === item.connection.id && event.state !== 'dismissed' && now.value - Date.parse(event.happened_at) < CAMERA_EVENT_MINUTES * 60_000)
         .slice(0, 4);
 }
+/** 29 Dec: the newest jump of the last quarter hour that wasn't ours: its card opens from the chip. */
+function lastJump(item: TWatched): TCameraEvent | null {
+    return recentCamera(item).find((event) => event.kind === 'activation' && event.side !== 'friendly') ?? null;
+}
 /** A jump a camera saw in the last few minutes that nobody has logged yet. */
 function pendingJump(item: TWatched): TCameraEvent | null {
     return recentCamera(item).find((event) => event.kind === 'activation' && event.state === 'new' && Date.now() - Date.parse(event.happened_at) < PENDING_MINUTES * 60_000) ?? null;
@@ -398,6 +403,17 @@ const mass = (kg: number) => formatMass(kg);
                 @dblclick.stop="toggleShrunk(item.connection.id)"
             >
                 👁 {{ item.farName }}<span v-if="item.connection.mass_counting_since" class="text-emerald-300">· ✓ log</span>
+                <button
+                    v-if="lastJump(item)"
+                    type="button"
+                    class="cursor-pointer rounded-full bg-purple-800 px-1.5 text-fuchsia-100 hover:bg-purple-700"
+                    title="A jump was seen here: what happened"
+                    @pointerdown.stop
+                    @dblclick.stop
+                    @click.stop="(event: MouseEvent) => openJumpCard(lastJump(item)!.id, event.clientX, event.clientY)"
+                >
+                    ⚡ {{ eveTime(lastJump(item)!.happened_at).slice(0, 5) }}
+                </button>
             </div>
 
             <!-- The watcher -->
@@ -520,16 +536,18 @@ const mass = (kg: number) => formatMass(kg);
                             >
                                 📹 {{ camera.name }}
                             </button>
-                            <span v-else class="rounded border border-sky-800 px-1 text-sky-300" :title="`${(camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?'))} watches this hole`">👁 {{ camera.name }}</span>
                         </template>
                     </div>
-                    <div v-if="pendingJump(item)" class="mt-0.5 font-semibold text-fuchsia-200">⚡ Jump seen {{ eveTime(pendingJump(item)!.happened_at) }}: click a ship class above to log it</div>
+                    <div v-if="pendingJump(item)" class="mt-0.5 font-semibold text-fuchsia-200">⚡ Jump seen {{ eveTime(pendingJump(item)!.happened_at) }}:
+                        <button type="button" class="underline hover:text-white" @click="(event: MouseEvent) => openJumpCard(pendingJump(item)!.id, event.clientX, event.clientY)">what happened</button>
+                    </div>
                     <div v-for="event in recentCamera(item)" :key="event.id" class="mt-0.5 flex items-center gap-1" :class="event.kind === 'activation' ? 'text-fuchsia-200' : 'text-neutral-300'">
                         <span class="truncate" :title="event.while_playing ? 'Seen while the pilot was playing that client' : undefined">{{ CAMERA_TEXT[event.kind] ?? event.kind }}<template v-if="event.while_playing"> (playing)</template></span>
                         <span class="shrink-0 text-neutral-500">{{ eveTime(event.happened_at) }}</span>
                         <span v-if="event.state === 'confirmed'" class="shrink-0 text-emerald-400" :title="event.ship_class ?? ''">✓ logged</span>
-                        <a v-if="event.clip_url || event.still_url" :href="event.clip_url ?? event.still_url ?? undefined" target="_blank" rel="noopener" class="ml-auto shrink-0 text-purple-300 hover:underline">{{ event.clip_url ? 'clip' : 'still' }}</a>
-                        <button v-if="event.state === 'new' && canEdit" type="button" class="shrink-0 rounded px-1 text-neutral-500 hover:bg-neutral-800" :class="event.clip_url || event.still_url ? '' : 'ml-auto'" title="Not a jump" @click="settleCameraEvent(event, 'dismissed')">✕</button>
+                        <button v-if="event.kind === 'activation'" type="button" class="ml-auto shrink-0 text-purple-300 hover:underline" @click="(click: MouseEvent) => openJumpCard(event.id, click.clientX, click.clientY)">show</button>
+                        <a v-else-if="event.clip_url || event.still_url" :href="event.clip_url ?? event.still_url ?? undefined" target="_blank" rel="noopener" class="ml-auto shrink-0 text-purple-300 hover:underline">{{ event.clip_url ? 'clip' : 'still' }}</a>
+                        <button v-if="event.state === 'new' && canEdit" type="button" class="shrink-0 rounded px-1 text-neutral-500 hover:bg-neutral-800" :class="event.kind === 'activation' || event.clip_url || event.still_url ? '' : 'ml-auto'" title="Not a jump" @click="settleCameraEvent(event, 'dismissed')">✕</button>
                     </div>
                 </div>
 

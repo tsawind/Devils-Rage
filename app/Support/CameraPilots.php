@@ -94,6 +94,8 @@ final class CameraPilots
 
         return MapConnectionJump::query()
             ->where('map_connection_id', $camera->map_connection_id)
+            // One logged by hand is someone else's, or already seen.
+            ->where('is_manual', false)
             ->where('created_at', '>=', now()->subSeconds(self::JUMP_FIRST_SECONDS))
             ->when($kind === 'activation', fn ($query) => $query->whereNotIn('id', self::explained($camera->id)))
             ->oldest('id')
@@ -118,6 +120,7 @@ final class CameraPilots
         try {
             $jumps = MapConnectionJump::query()
                 ->where('map_connection_id', $mapConnectionId)
+                ->where('is_manual', false)
                 ->where('created_at', '>=', now()->subSeconds(self::SAME_JUMP_SECONDS))
                 ->oldest('id')
                 ->pluck('id');

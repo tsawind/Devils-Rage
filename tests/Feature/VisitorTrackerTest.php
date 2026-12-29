@@ -74,7 +74,7 @@ it('follows a stranger out through the watched hole and back', function () {
     $camera->update(['last_seen_at' => now()]);
     visitorScan($this->daisy, 'P-2');
     expect(visitorBoard($this->map))->toHaveCount(1)
-        ->and(visitorBoard($this->map)[0])->toMatchArray(['ship' => 'P-2', 'type' => 'Prospect', 'state' => 'here', 'system' => 'Daisy', 'watched' => ['D'], 'open' => []]);
+        ->and(visitorBoard($this->map)[0])->toMatchArray(['ship' => 'P-2', 'type' => 'Prospect', 'type_id' => 33697, 'state' => 'here', 'system' => 'Daisy', 'watched' => ['D'], 'open' => []]);
 
     $this->travel(1)->minutes();
     $camera->update(['last_seen_at' => now()]);
@@ -166,4 +166,11 @@ it('lets only members change a visitor', function () {
     actingAs($viewer->fresh());
     putJson(route('map-visitors.update', $visitor), ['ours' => true])->assertForbidden();
     postJson(route('map-solarsystems.combat-scan', $this->daisy), ['body' => 'x'])->assertForbidden();
+});
+
+it('does not take a hostile jump logged by hand for one of ours', function () {
+    $camera = visitorCamera($this->toDelta, $this->user);
+    postJson(route('map-connection-jumps.store'), ['map_connection_id' => $this->toDelta->id, 'direction' => 'outbound', 'side' => 'hostile', 'ship_type_id' => 33697])->assertRedirect();
+    postJson(route('map-cameras.events.store', $camera), ['kind' => 'activation'])->assertCreated()->assertJsonMissing(['friendly' => true]);
+    expect(MapCameraEvent::query()->sole()->side)->toBeNull();
 });
