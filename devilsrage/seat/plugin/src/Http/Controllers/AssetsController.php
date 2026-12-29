@@ -48,10 +48,12 @@ class AssetsController extends Controller
     {
         /** @var User $me */
         $me = auth()->user();
-        // SeAT admins can look at the page as any member sees it (read only: mode() ignores this).
+        // SeAT admins and (29 Dec) directors can look at the page as any member sees it (read only:
+        // mode() ignores this). The app puts the whole corp together from these, one at a time.
         $isAdmin = method_exists($me, 'isAdmin') ? (bool) $me->isAdmin() : (bool) ($me->admin ?? false);
+        $canView = $isAdmin || $leadership->isDirector($me);
         $user = $me;
-        if ($isAdmin && $request->filled('as')) {
+        if ($canView && $request->filled('as')) {
             $user = User::query()->find((int) $request->query('as')) ?? $me;
         }
         $leader = $leadership->isLeader($user);
@@ -337,6 +339,11 @@ class AssetsController extends Controller
         $activeImplants = DB::table('character_implants')->leftJoin('market_prices', 'market_prices.type_id', '=', 'character_implants.type_id')
             ->whereIn('character_implants.character_id', $characterIds)->groupBy('character_implants.character_id')
             ->selectRaw('character_implants.character_id, count(*) as n, coalesce(sum('.Prices::expression().'), 0) as v')->get()->keyBy('character_id');
+        // Which corporation each one is in (people keep alts in their own small ones).
+        $corpOf = DB::table('character_affiliations')->whereIn('character_id', $characterIds)->pluck('corporation_id', 'character_id');
+        $corpIds = $corpOf->values()->push($corporationId)->filter()->unique()->values()->all();
+        $corpNames = DB::table('universe_names')->whereIn('entity_id', $corpIds)->pluck('name', 'entity_id')
+            ->union(DB::table('corporation_infos')->whereIn('corporation_id', $corpIds)->pluck('name', 'corporation_id'));
         $pilots = [];
         foreach ($names as $id => $name) {
             $mySkills = ($skills->get($id) ?? collect())->keyBy('skill_id');
@@ -383,6 +390,7 @@ class AssetsController extends Controller
                 'in_big_hull' => in_array($ship->groupName ?? '', self::BIG, true),
                 'alpha' => $skilled->has($id) ? $alphas->has($id) : null,
                 'ship_item_id' => (int) ($ship->ship_item_id ?? 0),
+                'corp' => (string) ($corpNames[$corpOf[$id] ?? 0] ?? ''),
                 'account' => ($a = $accounts->get($id)?->account) ? ['id' => (int) $a->id, 'number' => (int) $a->position, 'name' => (string) $a->nickname, 'omega_until' => $a->omega_until] : null,
                 // Roles ticked on Your accounts: HD / Coffins / Can coffin, and the corp's Main / Second / Third.
                 'roles' => $accounts->get($id)?->launchGroups->pluck('key')->filter()->values()->all() ?? [],
@@ -519,7 +527,9 @@ class AssetsController extends Controller
             'systems' => $systems,
             'admin' => $isAdmin,
             'viewing_as' => $user->id !== $me->id ? (string) ($names[$user->main_character_id] ?? $user->name) : null,
-            'members' => $isAdmin ? User::query()->whereNotNull('main_character_id')->get(['id', 'main_character_id', 'name'])
+            'can_view' => $canView,
+            'corp' => (string) ($corpNames[$corporationId] ?? ''),
+            'members' => $canView ? User::query()->whereNotNull('main_character_id')->get(['id', 'main_character_id', 'name'])
                 ->map(fn ($u) => ['id' => (int) $u->id, 'name' => (string) (DB::table('character_infos')->where('character_id', $u->main_character_id)->value('name') ?? $u->name)])
                 ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all() : [],
             'leader' => $leader,

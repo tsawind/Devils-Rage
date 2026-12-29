@@ -12,6 +12,7 @@ use Seat\Web\Models\User;
  * Who counts as leadership for the Devil's Rage pages:
  *  - "leader" (corp layout + FC planner): SeAT admin, the CEO, anyone with the in-game
  *    Director role or a title named "Director", or the SeAT permission devilsrage.planner.
+ *  - "director" (29 Dec, Tsa: may look at every member's assets): the same without that permission.
  *  - "plan manager" (add/remove skill plans): leaders, a title named "Officer", or the
  *    SeAT permission devilsrage.skillplans.
  * CEO, role and titles only count in the main corporation (see Corporation), so being
@@ -42,8 +43,18 @@ final class Leadership
             return false;
         }
 
-        return $this->remember($user, 'leader', fn (): bool => $user->isAdmin()
-            || $this->hasPermission($user, 'devilsrage.planner')
+        return $this->remember($user, 'leader', fn (): bool => $this->isRealDirector($user)
+            || $this->hasPermission($user, 'devilsrage.planner'));
+    }
+
+    public function isDirector(?User $user): bool
+    {
+        return $user !== null && ! ViewMode::asMember() && $this->isRealDirector($user);
+    }
+
+    private function isRealDirector(User $user): bool
+    {
+        return $this->remember($user, 'director', fn (): bool => $user->isAdmin()
             || $this->isCeo($user)
             || $this->hasDirectorRole($user)
             || $this->hasTitle($user, ['director']));
