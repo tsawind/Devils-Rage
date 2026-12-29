@@ -90,7 +90,7 @@ it('says what came and went between two D-scans of one pilot', function () {
         ->assertJsonPath('entry.data.change.came', ['Sabre' => 1])
         ->assertJsonPath('entry.data.change.went', ['Loki' => 1])
         ->assertJsonPath('entry.data.combat_probes', 1);
-    $scan($second)->assertOk();
+    $scan($second)->assertOk()->assertJsonStructure(['same_since']);
     expect(IntelEntry::query()->where('kind', 'dscan')->count())->toBe(2);
 
     getJson(route('maps.watch-board', $map))->assertOk()->assertJsonCount(1, 'scans')->assertJsonPath('scans.0.by', 'LuigiSquirrel')->assertJsonPath('scans.0.ships', 2);

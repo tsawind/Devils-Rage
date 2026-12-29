@@ -5,7 +5,7 @@ import MapVisitorController from '@/actions/App/Http/Controllers/MapVisitorContr
 import SystemIntelController from '@/actions/App/Http/Controllers/SystemIntelController';
 import { APP_COPY_EVENT, APP_INTEL_EVENT, APP_SCAN_EVENT, inDesktopApp, rememberAppScan, scanCharacter, type TAppScan } from '@/lib/desktopApp';
 import { jsonFetch } from '@/lib/jsonFetch';
-import { countsText, hasScannedShip, type TScan } from '@/lib/watchBoard';
+import { countsText, eveClock, hasScannedShip, type TScan } from '@/lib/watchBoard';
 import { signatureParser } from '@/lib/SignatureParser';
 import { signatureToast as toast } from '@/lib/signatureToast';
 import { hasStructureLink, linkedSystemName, readCopiedText } from '@/lib/structureText';
@@ -128,13 +128,19 @@ export function useDesktopAppScans(): void {
  */
 async function keepDscan(target: { id: number; alias?: string | null; solarsystem?: { name: string } | null }, copy: TAppScan): Promise<void> {
     const name = displayAlias(target.alias) || target.solarsystem?.name || 'the system';
-    const answer = await jsonFetch<{ entry: { data: TScan | null } }>(SystemIntelController.storeEntry(target.id).url, 'POST', { kind: 'dscan', body: copy.text.slice(0, 20_000), pilot: copy.character_name });
+    const answer = await jsonFetch<{ entry: { data: TScan | null }; same_since?: string }>(SystemIntelController.storeEntry(target.id).url, 'POST', { kind: 'dscan', body: copy.text.slice(0, 20_000), pilot: copy.character_name });
     if (!answer) {
         toast.error(`Couldn't add ${copy.character_name}'s D-scan of ${name}`);
         return;
     }
     router.reload({ only: ['selected_map_solarsystem'] });
     const scan = answer.entry.data;
+    // 29 Dec: the same picture again: say so (what came was told the first time).
+    if (answer.same_since) {
+        const ships = countsText(scan?.ship_types ?? {}, 6);
+        toast.success(`${name}: no change since ${eveClock(answer.same_since)}`, { description: `${ships ? `Still ${ships}` : 'No ships'} · ${copy.character_name}'s D-scan` });
+        return;
+    }
     const came = countsText(scan?.change?.came ?? {}, 6);
     const probes = scan?.combat_probes ? `${scan.combat_probes} combat probes` : '';
     const news = [came && `new: ${came}`, probes].filter(Boolean).join(' · ');

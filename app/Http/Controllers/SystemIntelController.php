@@ -158,10 +158,11 @@ final class SystemIntelController extends Controller
                 ->first();
             // The same picture scanned again: only when it was last looked at moves.
             if ($previous instanceof IntelEntry && $previous->body === $body) {
+                $since = DscanIntel::checkedAt($previous)->toIso8601String();
                 $previous->fill(['data' => [...($previous->data ?? []), 'checked_at' => now()->toIso8601String()]])->save();
                 IntelChangedEvent::dispatch($mapSolarsystem->map_id);
 
-                return response()->json(['entry' => $this->entryPayload($mapSolarsystem, $previous)]);
+                return response()->json(['entry' => $this->entryPayload($mapSolarsystem, $previous), 'same_since' => $since]);
             }
             $data = DscanIntel::describe($body, $previous, $pilot);
         }
