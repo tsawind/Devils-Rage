@@ -182,6 +182,18 @@ export function homeCallsign(alias: string | null | undefined): string | null {
     return normalized.length === 1 ? (HOME_CALLSIGNS[normalized] ?? null) : null;
 }
 
+/**
+ * 29 Dec: a callsign typed as a word is that letter ("Delta" → "D"), so the chain beyond it
+ * (D1, D7) still belongs to it. Any other name is returned as typed.
+ */
+export function letterForCallsign(name: string, scheme?: TAliasScheme): string {
+    if (scheme === 'alphabetical') return name;
+    const plain = (value: string): string => value.replace(/[^A-Za-z]/g, '').toUpperCase();
+    const typed = /^[A-Za-z-]+$/.test(name.trim()) ? plain(name) : '';
+    if (typed.length < 2) return name;
+    return Object.entries(HOME_CALLSIGNS).find(([, callsign]) => plain(callsign) === typed)?.[0] ?? name;
+}
+
 /** The static slot and the other slots for a system, depending on whether it is home. */
 function slotsFor(isHome: boolean): { staticSlot: string; slots: string } {
     return isHome ? { staticSlot: HOME_STATIC_SLOT, slots: HOME_SLOTS } : { staticSlot: STATIC_SLOT, slots: NUMERIC_SLOTS };

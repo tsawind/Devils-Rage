@@ -159,6 +159,7 @@ function rename(name: string, copy: boolean, mode: TRenameMode, next: string | n
         :current-name="currentName"
         :others="others"
         :ignored-alias="meta?.bookmark_ignored_alias ?? null"
+        :scheme="meta?.bookmark_alias_scheme"
         :bookmarks="bookmarks"
         :holder-of="request?.signatureId ? holderOf : null"
         :jumped="Boolean(target && parent)"

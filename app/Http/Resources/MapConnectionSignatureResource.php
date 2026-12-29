@@ -32,6 +32,7 @@ final class MapConnectionSignatureResource extends JsonResource
             'scan_level' => $this->scan_level,
             'map_solarsystem_id' => $this->map_solarsystem_id,
             'target_class' => $this->signatureType?->target_class,
+            'type_code' => $this->signatureType?->signature,
             'raw_type_name' => $this->signatureType === null ? $this->raw_type_name : null,
             'mass_status' => $this->mass_status,
             'lifetime_status' => $this->lifetime,

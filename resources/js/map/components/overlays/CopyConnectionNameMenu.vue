@@ -2,7 +2,7 @@
 import { focusedClipboard } from '@/lib/popOut';
 import { ContextMenuItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from '@/components/ui/context-menu';
 import { formatBookmarkName, visibleBookmarkName } from '@/lib/bookmark';
-import { connectionFlag } from '@/lib/chainNumbering';
+import { connectionFlag, holeTypeCode } from '@/lib/chainNumbering';
 import { useMapStore } from '@/map/store/mapStore';
 import { TMapConnection, TMapSolarsystem } from '@/pages/maps';
 import { Copy } from 'lucide-vue-next';
@@ -33,11 +33,11 @@ const source_name = computed(() =>
             shipSize: map_connection.ship_size,
             massStatus: map_connection.mass_status,
             lifetime: map_connection.lifetime_status,
-            wormholeCode: target_signature.value?.wormhole?.name,
+            wormholeCode: holeTypeCode(target_signature.value),
             classSuffix: connectionFlag({
                 is_static: target_signature.value?.is_static,
                 is_wandering: target_signature.value?.is_wandering,
-                wormholeName: target_signature.value?.wormhole?.name,
+                wormholeName: holeTypeCode(target_signature.value),
             }),
         },
         store.meta.value,
@@ -57,11 +57,11 @@ const target_name = computed(() =>
             shipSize: map_connection.ship_size,
             massStatus: map_connection.mass_status,
             lifetime: map_connection.lifetime_status,
-            wormholeCode: source_signature.value?.wormhole?.name,
+            wormholeCode: holeTypeCode(source_signature.value),
             classSuffix: connectionFlag({
                 is_static: source_signature.value?.is_static,
                 is_wandering: source_signature.value?.is_wandering,
-                wormholeName: source_signature.value?.wormhole?.name,
+                wormholeName: holeTypeCode(source_signature.value),
             }),
         },
         store.meta.value,

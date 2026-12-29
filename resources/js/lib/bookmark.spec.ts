@@ -752,3 +752,22 @@ describe('29 Dec: special types without wormhole data', () => {
         expect(named({ target_class: 'l', signature: 'V898', extra: 'Thera' })).toBe(' D6 VGZ LSw');
     });
 });
+
+describe('29 Dec: the way back to a hole named with the whole word', () => {
+    const formats = { ...NUMERIC_FORMATS, bookmark_format_return: '{_}{_}*@{here} {sig} {class}' };
+    const back = (alias: string, here: string) =>
+        formatBookmarkName({ alias, occupier_alias: null, solarsystem: { class: '4', name: 'J113456' } }, { signatureId: 'HGH-776', classSuffix: 'w' }, formats, here);
+
+    it('D7 back to "Delta" is a way back, as it is to "D"', () => {
+        expect(back('Delta', 'D7')).toBe('  *@D7 HGH C4w');
+        expect(back('D', 'D7')).toBe('  *@D7 HGH C4w');
+        expect(isReturnBookmark('Gas', 'G1', null)).toBe(true);
+    });
+
+    it('only for its own chain, and not for alphabetical chains', () => {
+        expect(isReturnBookmark('Delta', 'B7', null)).toBe(false);
+        expect(isReturnBookmark('Delta', 'D', null)).toBe(false);
+        expect(isReturnBookmark('Delta~1635', 'D7', null)).toBe(false);
+        expect(isReturnBookmark('ABC', 'AB', null, 'alphabetical')).toBe(false);
+    });
+});

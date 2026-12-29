@@ -1291,6 +1291,7 @@ function copyBookmark() {
             :current-name="hole_name"
             :others="rename_others"
             :ignored-alias="page.props.map.bookmark_ignored_alias ?? null"
+            :scheme="page.props.map.bookmark_alias_scheme"
             :bookmarks="renameBookmarks"
             :holder-of="renameHolderOf"
             :jumped="Boolean(selected_connection?.target)"

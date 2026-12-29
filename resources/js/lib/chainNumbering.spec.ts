@@ -1,4 +1,4 @@
-import { autoFlagsForType, connectionFlag, returnFlag, spawnFlag, staticNames, validateManualAlias } from '@/lib/chainNumbering';
+import { autoFlagsForType, connectionFlag, returnFlag, spawnFlag, staticNames, validateManualAlias, holeTypeCode } from '@/lib/chainNumbering';
 import { describe, expect, it } from 'vitest';
 
 describe('connectionFlag', () => {
@@ -65,5 +65,14 @@ describe('patch 37: s / w / k on way backs', () => {
     it('reads a system statics', () => {
         expect(staticNames({ solarsystem: { statics: [{ name: 'H296' }] } })).toEqual(['H296']);
         expect(staticNames({ solarsystem: { statics: [] } })).toBeNull();
+    });
+});
+
+describe('29 Dec: holeTypeCode', () => {
+    it('falls back to the type code when there is no wormhole data', () => {
+        expect(holeTypeCode({ wormhole: null, type_code: 'J377' })).toBe('J377');
+        expect(holeTypeCode({ wormhole: { name: 'S047' }, type_code: 'S047' })).toBe('S047');
+        expect(holeTypeCode({ wormhole: null, signature_type: { signature: 'C729' } })).toBe('C729');
+        expect(holeTypeCode(null)).toBeNull();
     });
 });

@@ -34,6 +34,14 @@ export function connectionFlag(flags: TChainFlags & { staticNames?: readonly str
     return '';
 }
 
+/** 29 Dec: a hole's type code; a few special types (J377 to Turnur) have no wormhole data, only their type. */
+export function holeTypeCode(
+    signature: { wormhole?: { name?: string | null } | null; type_code?: string | null; signature_type?: object | null } | null | undefined,
+): string | null {
+    const type = signature?.signature_type as { signature?: string | null } | null | undefined;
+    return signature?.wormhole?.name ?? signature?.type_code ?? type?.signature ?? null;
+}
+
 /** A system's static hole types, when known. */
 export function staticNames(system: { solarsystem?: object | null }): string[] | null {
     const statics = (system.solarsystem as { statics?: { name: string }[] | null } | null | undefined)?.statics;

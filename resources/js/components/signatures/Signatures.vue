@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import JumpingHotToggle from '@/components/fleet/JumpingHotToggle.vue';
-import { connectionFlag } from '@/lib/chainNumbering';
+import { connectionFlag, holeTypeCode } from '@/lib/chainNumbering';
 import { autoCopy, clipboardAllowed, copyButton } from '@/composables/useClipboardSetting';
 import PasteIcon from '@/components/icons/PasteIcon.vue';
 import PlusIcon from '@/components/icons/PlusIcon.vue';
@@ -593,8 +593,8 @@ function returnBookmarkName(signature: TSignature, connection: TProcessedConnect
             massStatus: connection.mass_status,
             lifetime: connection.lifetime_status,
             // Patch 20: the way back carries its hole's marker (k, s, w) and "frig".
-            classSuffix: connectionFlag({ is_static: signature.is_static, is_wandering: signature.is_wandering, wormholeName: signature.wormhole?.name }),
-            frigate: isFrigateOnly({ wormholeName: signature.wormhole?.name, shipSize: connection.ship_size, typeExtra: signature.signature_type?.extra }),
+            classSuffix: connectionFlag({ is_static: signature.is_static, is_wandering: signature.is_wandering, wormholeName: holeTypeCode(signature) }),
+            frigate: isFrigateOnly({ wormholeName: holeTypeCode(signature), shipSize: connection.ship_size, typeExtra: signature.signature_type?.extra }),
         },
         page.props.map,
         system.alias,

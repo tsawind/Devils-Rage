@@ -1,4 +1,4 @@
-import { returnFlag, staticNames } from '@/lib/chainNumbering';
+import { holeTypeCode, returnFlag, staticNames } from '@/lib/chainNumbering';
 import { recordJump } from '@/composables/signatures/recentJump';
 import { useActiveMapCharacter } from '@/composables/useActiveMapCharacter';
 import { useMapIgnoredSystems } from '@/composables/useMapIgnoredSystems';
@@ -601,11 +601,11 @@ export function useTracking() {
                         {
                             is_static: signature?.is_static,
                             is_wandering: signature?.is_wandering,
-                            wormholeName: signature?.wormhole?.name,
+                            wormholeName: holeTypeCode(signature),
                             staticNames: origin_map_system.value ? staticNames(origin_map_system.value) : null,
                         },
                     ) || null,
-                frigate: isFrigateOnly({ wormholeName: signature?.wormhole?.name, shipSize: signature?.ship_size, typeExtra: signature?.signature_type?.extra }),
+                frigate: isFrigateOnly({ wormholeName: holeTypeCode(signature), shipSize: signature?.ship_size, typeExtra: signature?.signature_type?.extra }),
                 shipSize: signature?.ship_size ?? null,
                 massStatus: signature?.mass_status ?? null,
                 lifetime: signature?.lifetime ?? 'healthy',

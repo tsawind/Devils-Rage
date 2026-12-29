@@ -1,4 +1,4 @@
-import { aliasesBelow, aliasForSlot, guessNextAlias, homeCallsign, isCustomName, isIgnoredAlias, planSignatureAliases, renameProblem, staticSlotAlias, suggestAlias } from '@/lib/alias';
+import { aliasesBelow, aliasForSlot, guessNextAlias, homeCallsign, isCustomName, isIgnoredAlias, planSignatureAliases, renameProblem, staticSlotAlias, suggestAlias, letterForCallsign } from '@/lib/alias';
 import { describe, expect, it } from 'vitest';
 
 describe('guessNextAlias (numeric, default)', () => {
@@ -371,5 +371,13 @@ describe('patch 37: typed names', () => {
         expect(renameProblem('Tango', others, 'Daisy')).toBe("T is already Turnur's chain: pick a name with another first letter.");
         expect(renameProblem('Hawks', others, 'Daisy')).toBeNull();
         expect(renameProblem('', others, 'Daisy')).toBe('Type a name.');
+    });
+});
+
+describe('29 Dec: letterForCallsign', () => {
+    it('turns a typed callsign into its letter, and leaves other names', () => {
+        expect(['Delta', 'bravo', 'X-ray', 'xray'].map((name) => letterForCallsign(name))).toEqual(['D', 'B', 'X', 'X']);
+        expect(['Gas', 'D7', 'D', 'Delta 2', ''].map((name) => letterForCallsign(name))).toEqual(['Gas', 'D7', 'D', 'Delta 2', '']);
+        expect(letterForCallsign('Delta', 'alphabetical')).toBe('Delta');
     });
 });

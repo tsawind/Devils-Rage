@@ -1,5 +1,5 @@
 import { isWormholeClass } from '@/const/solarsystemClasses';
-import { aliasTargetKind, formatAliasPath, homeCallsign, isIgnoredAlias, splitStamp, STAMP, suggestAlias, TAliasScheme } from '@/lib/alias';
+import { aliasTargetKind, customLetter, formatAliasPath, homeCallsign, isCustomName, isIgnoredAlias, splitStamp, STAMP, suggestAlias, TAliasScheme } from '@/lib/alias';
 import { connectionFlag } from '@/lib/chainNumbering';
 import { combatColorLabel } from '@/lib/combat';
 import { TResolvedSolarsystem } from '@/pages/maps';
@@ -122,6 +122,7 @@ export function isReturnBookmark(
     destinationAlias: string | null | undefined,
     oppositeAlias: string | null | undefined,
     ignoredAlias: string | null | undefined,
+    scheme?: TAliasScheme,
 ): boolean {
     const opposite = (oppositeAlias ?? '').trim();
     if (!opposite) return false;
@@ -131,7 +132,12 @@ export function isReturnBookmark(
     const destination = (destinationAlias ?? '').trim();
     if (!destination) return false;
 
-    return opposite.toLowerCase().startsWith(destination.toLowerCase());
+    if (opposite.toLowerCase().startsWith(destination.toLowerCase())) return true;
+
+    // 29 Dec: beyond a typed name the chain numbers on from its first letter ("Delta" → D7, "Gas" → G1).
+    if (scheme === 'alphabetical' || !isCustomName(destination) || isCustomName(opposite)) return false;
+    const [from, to] = [splitStamp(opposite), splitStamp(destination)];
+    return from.stamp === to.stamp && from.base.length > 1 && from.base.toUpperCase().startsWith(customLetter(destination));
 }
 
 /**
@@ -342,7 +348,7 @@ function formatBookmarkNameInner(
     const sameChain = !hereKnown || hereChain === destinationChain;
 
     const prefixReturn = sameChain
-        ? isReturnBookmark(system.alias, oppositeAlias, ignoredAlias)
+        ? isReturnBookmark(system.alias, oppositeAlias, ignoredAlias, formats?.bookmark_alias_scheme)
         : isIgnoredAlias(system.alias, ignoredAlias) && Boolean((oppositeAlias ?? '').trim());
     const isReturn = prefixReturn || isCombatHomeReturn(system, oppositeAlias, ignoredAlias, oppositeCombatColor);
 

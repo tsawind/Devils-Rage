@@ -4,7 +4,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogScrollCont
 import { Input } from '@/components/ui/input';
 import { clipboardAllowed } from '@/composables/useClipboardSetting';
 import { useStaticSolarsystems } from '@/composables/useStaticSolarsystems';
-import { customLetter, displayAlias, isCustomName, renameProblem } from '@/lib/alias';
+import { customLetter, displayAlias, isCustomName, letterForCallsign, renameProblem, type TAliasScheme } from '@/lib/alias';
 import { visibleBookmarkName } from '@/lib/bookmark';
 import { computed, ref, watch } from 'vue';
 import type { TRenameMode } from '@/map/actions/names';
@@ -23,6 +23,7 @@ const props = defineProps<{
     /** The names on the map except this hole's system and its chain below. */
     others: readonly string[];
     ignoredAlias: string | null;
+    scheme?: TAliasScheme | null;
     /** The bookmarks for a name: this side, and the way back when the hole is jumped. */
     bookmarks: (name: string) => { thisSide: string; wayBack: string | null };
     jumped: boolean;
@@ -79,8 +80,10 @@ const detailsChanged = computed(
     () => Boolean(props.details) && (occupier.value.trim() !== (props.details?.occupier ?? '').trim() || homeOf.value.trim() !== (props.details?.homeOf ?? '').trim()),
 );
 
-const trimmed = computed(() => name.value.trim());
-const unchanged = computed(() => trimmed.value === props.currentName.trim());
+// 29 Dec: "Delta" typed is home's letter D (shown as Delta), so D1, D7 stay its chain.
+const typed = computed(() => name.value.trim());
+const unchanged = computed(() => typed.value === props.currentName.trim());
+const trimmed = computed(() => (unchanged.value ? typed.value : letterForCallsign(typed.value, props.scheme ?? undefined)));
 /** Patch 39: the name is someone else's: the three ways to still use it. */
 const holder = computed(() => (unchanged.value || !props.holderOf ? null : props.holderOf(trimmed.value)));
 const mode = ref<TRenameMode>('swap');
@@ -89,7 +92,9 @@ watch(holder, (value) => {
 });
 const problem = computed(() => {
     if (unchanged.value) return null;
-    const reason = renameProblem(trimmed.value, props.others, props.ignoredAlias);
+    const reason =
+        renameProblem(trimmed.value, props.others, props.ignoredAlias) ??
+        (typed.value !== trimmed.value ? renameProblem(typed.value, props.others, props.ignoredAlias) : null);
     // A name on the map can still be taken with one of the choices below.
     return holder.value && reason?.endsWith('is already on the map.') ? null : reason;
 });

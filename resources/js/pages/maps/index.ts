@@ -368,6 +368,8 @@ export type TTailoredSignature = {
     wormhole: TWormhole | null;
     signature_category: TSignatureCategory | null;
     signature_type: TSignatureType | null;
+    /** 29 Dec: the type's code ("J377"), also for the few types without wormhole data. */
+    type_code?: string | null;
     raw_type_name: string;
     created_at: string;
     updated_at: string;

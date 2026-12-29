@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { holeTypeCode } from '@/lib/chainNumbering';
 import { usePilotNames } from '@/composables/usePilotNames';
 import { isDark } from '@/composables/useIsDark';
 import EdgeBadges from '@/map/components/edges/EdgeBadges.vue';
@@ -154,7 +155,9 @@ const indicators = computed<EdgeIndicator[]>(() => {
     if (unchecked.value) items.push({ type: 'unchecked', fill: 'var(--color-purple-400)', stroke: 'var(--color-purple-500)' });
 
     // Patch 21: the hole's type on the second line of the pill.
-    const typeName = holeType.value?.name ?? ((connection?.signatures ?? []).some((signature) => signature.wormhole?.name?.startsWith('K162')) ? 'K162' : null);
+    // 29 Dec: the special types without mass data (J377) are named too.
+    const special = (connection?.signatures ?? []).map((signature) => holeTypeCode(signature)).find((code) => code && !code.startsWith('K162'));
+    const typeName = holeType.value?.name ?? special ?? ((connection?.signatures ?? []).some((signature) => signature.wormhole?.name?.startsWith('K162')) ? 'K162' : null);
     if (typeName && !isStargate.value) {
         items.push({ type: 'text', role: 'type', label: typeName, fill: 'var(--color-neutral-500)', stroke: 'var(--color-neutral-600)', copy: forwardCopy.value ?? undefined });
     } else if (!isStargate.value && connection && forwardCopy.value) {

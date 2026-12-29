@@ -1,7 +1,7 @@
 import { focusedClipboard } from '@/lib/popOut';
 import { aliasesBelow, suggestAlias } from '@/lib/alias';
 import { buildSignatureBookmark, formatBookmarkName, isFrigateOnly, visibleBookmarkName } from '@/lib/bookmark';
-import { returnFlag, staticNames } from '@/lib/chainNumbering';
+import { holeTypeCode, returnFlag, staticNames } from '@/lib/chainNumbering';
 import { chainAliases } from '@/lib/combat';
 import { nameSeenThrough } from '@/lib/floatingNames';
 import { countsUp } from '@/lib/numberingHubs';
@@ -156,7 +156,7 @@ export function renameChanges(
                     mass_status: connection.mass_status,
                     lifetime: connection.lifetime_status,
                     wormhole: signature.wormhole,
-                    signature_type: { target_class: signature.target_class ?? null, signature: signature.signature_type?.signature ?? null },
+                    signature_type: { target_class: signature.target_class ?? null, signature: holeTypeCode(signature) },
                     is_static: flag,
                     is_wandering: false,
                 },
@@ -225,7 +225,7 @@ export function linkedForwardBookmark(store: MapStore, system: TMapSolarsystem, 
             mass_status: connection?.mass_status ?? null,
             lifetime: connection?.lifetime_status ?? 'healthy',
             wormhole: signature?.wormhole ?? null,
-            signature_type: signature ? { target_class: signature.target_class ?? null, signature: signature.signature_type?.signature ?? null } : null,
+            signature_type: signature ? { target_class: signature.target_class ?? null, signature: holeTypeCode(signature) } : null,
             is_static: Boolean(signature?.is_static),
             is_wandering: Boolean(signature?.is_wandering),
         },
@@ -258,7 +258,7 @@ export function wayBackBookmark(store: MapStore, system: TMapSolarsystem, parent
             lifetime: connection?.lifetime_status ?? 'healthy',
             // Patch 20: the way back's own marker (k / s / w) once its type is known, and "frig".
             classSuffix: wayBackSuffix(signature, connection, system.id, staticNames(parent), staticNames(system)),
-            frigate: isFrigateOnly({ wormholeName: signature?.wormhole?.name, shipSize: connection?.ship_size ?? null }),
+            frigate: isFrigateOnly({ wormholeName: holeTypeCode(signature), shipSize: connection?.ship_size ?? null }),
         },
         meta,
         system.alias,
@@ -277,8 +277,8 @@ export function wayBackBookmark(store: MapStore, system: TMapSolarsystem, parent
  * when we came through it from there), "k" when all we know is that this side is a K162.
  */
 function wayBackSuffix(
-    signature: { is_static?: boolean | null; is_wandering?: boolean | null; wormhole?: { name?: string | null } | null } | null,
-    connection: { signatures?: { map_solarsystem_id: number; is_static?: boolean | null; is_wandering?: boolean | null; wormhole?: { name?: string | null } | null }[] | null } | undefined,
+    signature: { is_static?: boolean | null; is_wandering?: boolean | null; wormhole?: { name?: string | null } | null; type_code?: string | null } | null,
+    connection: { signatures?: { map_solarsystem_id: number; is_static?: boolean | null; is_wandering?: boolean | null; wormhole?: { name?: string | null } | null; type_code?: string | null }[] | null } | undefined,
     systemId: number,
     farStatics: readonly string[] | null,
     nearStatics: readonly string[] | null,
@@ -286,8 +286,8 @@ function wayBackSuffix(
     const far = (connection?.signatures ?? []).find((candidate) => candidate.map_solarsystem_id !== systemId) ?? null;
     return (
         returnFlag(
-            { is_static: signature?.is_static, is_wandering: signature?.is_wandering, wormholeName: signature?.wormhole?.name, staticNames: nearStatics },
-            { is_static: far?.is_static, is_wandering: far?.is_wandering, wormholeName: far?.wormhole?.name, staticNames: farStatics },
+            { is_static: signature?.is_static, is_wandering: signature?.is_wandering, wormholeName: holeTypeCode(signature), staticNames: nearStatics },
+            { is_static: far?.is_static, is_wandering: far?.is_wandering, wormholeName: holeTypeCode(far), staticNames: farStatics },
         ) || null
     );
 }
