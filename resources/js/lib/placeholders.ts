@@ -1,6 +1,7 @@
 import { isWormholeClass } from '@/const/solarsystemClasses';
 import { displayAlias, orderStatics, planSignatureAliases, staticIndexOf, staticSlotAlias, staticSlotAliasAt, suggestAlias, type TAliasScheme } from '@/lib/alias';
 import { connectionFlag } from '@/lib/chainNumbering';
+import { fixedDestination } from '@/lib/specialSystems';
 import { chainAliases } from '@/lib/combat';
 import { countsUp } from '@/lib/numberingHubs';
 import { specialClassWord } from '@/lib/specialSystems';
@@ -151,6 +152,8 @@ export function buildPlaceholders(
             // Patch 20: a grouped K162 shows its range where the "?" was ("C4/5").
             const type = hole.signature_type_id ? (signatureTypeById.get(hole.signature_type_id) ?? null) : null;
             const destination = k162RangeLabel(type) ?? holeDestination(hole.target_class);
+            // 29 Dec: a type that always leads to the same place says so ("LSw Turnur").
+            const place = fixedDestination(type) ? ` ${fixedDestination(type)}` : '';
             // Patch 37: s / w / k on the dotted box too (as on its bookmark).
             const typeName = hole.wormhole ?? type?.name ?? null;
             // 7 Dec (Tsa: "C6s, C6k, C6w for everything we know"): a type that isn't one of the
@@ -165,9 +168,9 @@ export function buildPlaceholders(
                 color: system.combat_color ?? null,
                 alias,
                 label: alias ? displayAlias(alias, formats.bookmark_alias_scheme) : limbo ? '' : '—',
-                detail: `${(hole.signature_id ?? '???').slice(0, 3)} · ${destination}${marker}`,
+                detail: `${(hole.signature_id ?? '???').slice(0, 3)} · ${destination}${marker}${place}`,
                 sigCode: hole.signature_id ? hole.signature_id.slice(0, 3) : null,
-                destination: `${destination}${marker}`,
+                destination: `${destination}${marker}${place}`,
                 targetClass: hole.target_class ?? null,
                 // Patch 20: a K162 frigate is always frigate-thin.
                 shipSize: isK162Frigate(type) ? 'frigate' : (hole.ship_size ?? null),

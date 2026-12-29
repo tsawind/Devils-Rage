@@ -7,7 +7,7 @@ import { TSignature, TStringedSolarsystemClass } from '@/types/models';
 import { k162RangeLabel } from '@/lib/k162';
 import { wormholeMass } from '@/lib/wormholeMass';
 import { forwardSuffix } from '@/lib/floatingNames';
-import { isTheraClass, specialClassWord, THERA_NAME } from '@/lib/specialSystems';
+import { fixedDestination, isTheraClass, specialClassWord, THERA_NAME } from '@/lib/specialSystems';
 
 type BookmarkSolarsystem = Pick<TResolvedSolarsystem, 'class' | 'name'> & {
     region?: { name?: string | null } | null;
@@ -474,19 +474,21 @@ export function buildSignatureBookmark(params: {
     const { signature, currentSystem, connectionTarget, aliases, formats, detectReturn = false, plannedAlias } = params;
     const hereName = params.hereName !== undefined ? params.hereName : currentSystem.alias;
 
+    // 29 Dec: a few special types (J377 to Turnur, the Pochven ones) have no wormhole data, only their type.
+    const typeName = signature.wormhole?.name ?? signature.signature_type?.signature ?? null;
     const context: TBookmarkContext = {
         signatureId: signature.signature_id,
         shipSize: signature.ship_size,
         massStatus: signature.mass_status,
         lifetime: signature.lifetime,
-        wormholeCode: signature.wormhole?.name,
+        wormholeCode: typeName,
         classSuffix: connectionFlag({
             is_static: signature.is_static,
             is_wandering: signature.is_wandering,
-            wormholeName: signature.wormhole?.name,
+            wormholeName: typeName,
             staticNames: currentSystem.statics?.map((s) => s.name) ?? null,
         }),
-        frigate: isFrigateOnly({ wormholeName: signature.wormhole?.name, shipSize: signature.ship_size, typeExtra: signature.signature_type?.extra }),
+        frigate: isFrigateOnly({ wormholeName: typeName, shipSize: signature.ship_size, typeExtra: signature.signature_type?.extra }),
         classRange: k162RangeLabel(
             signature.signature_type ? { id: 0, signature: signature.signature_type.signature ?? signature.wormhole?.name ?? null, extra: signature.signature_type.extra, target_class: signature.signature_type.target_class } : null,
         ),
@@ -552,7 +554,7 @@ export function buildSignatureBookmark(params: {
         hereclass: currentSystem.class ? getBookmarkClassString({ class: currentSystem.class, name: '' }) : '',
         sig: getSignatureIdShort(context.signatureId),
         class: isTheraClass(knownClass) ? '' : `${knownClass ? getBookmarkClassString({ class: knownClass, name: '' }) : (context.classRange ?? '')}${context.classSuffix ?? ''}${context.frigate || String(knownClass) === '13' ? ` ${FRIGATE_MARK}` : ''}`,
-        name: '',
+        name: fixedDestination(signature.signature_type) ?? '',
         region: '',
         occupier: '',
         size: context.shipSize ? (SHIP_SIZE_LABELS[context.shipSize] ?? '') : '',

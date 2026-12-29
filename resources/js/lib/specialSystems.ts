@@ -20,6 +20,15 @@ export function specialClassWord(solarsystemClass: string | null | undefined, op
     return null;
 }
 
+/**
+ * 29 Dec (Tsa: "it should be to Turnur"): where a type leads when it's always the same place in
+ * known space ("LSw Turnur"). A type's `extra` "Thera" on a hole to known space is where it came from.
+ */
+export function fixedDestination(type: { extra?: string | null; target_class?: string | null } | null | undefined): string | null {
+    const extra = (type?.extra ?? '').trim();
+    return extra === 'Turnur' || extra === 'Pochven' ? extra : null;
+}
+
 /** Patch 39: Thera has a name of its own on the map (no callsign, no number): "Thera", its holes "Thera1", "Thera2"… */
 export const THERA_NAME = 'Thera';
 

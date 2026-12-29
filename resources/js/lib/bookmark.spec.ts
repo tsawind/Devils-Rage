@@ -732,3 +732,23 @@ describe('patch 53: two holes between the same two systems', () => {
         expect(name).toBe('AC HS Jita');
     });
 });
+
+describe('29 Dec: special types without wormhole data', () => {
+    const formats = { ...NUMERIC_FORMATS, bookmark_format_kspace: '{_}{alias} {sig} {class} {mass} {life} {name} {region}' };
+    const delta = { alias: 'D', class: '4' as const, statics: [{ name: 'N766', leads_to: 'c2' }, { name: 'H900', leads_to: 'c5' }] };
+    const named = (signature_type: { target_class: string; signature: string; extra: string | null }, wormhole: { name: string } | null = null) =>
+        buildSignatureBookmark({ signature: baseSignature({ signature_id: 'VGZ-275', signature_type, wormhole }), currentSystem: delta, aliases: [], formats, plannedAlias: 'D6' });
+
+    it('J377 from a C4 is a wandering lowsec hole to Turnur', () => {
+        expect(named({ target_class: 'l', signature: 'J377', extra: 'Turnur' })).toBe(' D6 VGZ LSw Turnur');
+    });
+
+    it('Pochven holes say so, and an ordinary lowsec hole stays as it was', () => {
+        expect(named({ target_class: 'n', signature: 'C729', extra: 'Pochven' })).toBe(' D6 VGZ NSw Pochven');
+        expect(named({ target_class: 'l', signature: 'N290', extra: null }, { name: 'N290' })).toBe(' D6 VGZ LSw');
+    });
+
+    it('a hole out of Thera does not lead to Thera', () => {
+        expect(named({ target_class: 'l', signature: 'V898', extra: 'Thera' })).toBe(' D6 VGZ LSw');
+    });
+});
