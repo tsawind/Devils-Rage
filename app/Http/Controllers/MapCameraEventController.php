@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Events\Cameras\CameraActivityEvent;
 use App\Events\Cameras\CamerasChangedEvent;
+use App\Events\MapSolarsystems\IntelChangedEvent;
 use App\Models\Map;
 use App\Models\MapCamera;
 use App\Models\MapCameraEvent;
@@ -100,6 +101,10 @@ final class MapCameraEventController extends Controller
             $event->happened_at->toIso8601String(),
             (string) ($data['heard_by'] ?? 'picture'),
         );
+        // 29 Dec: a jump that isn't ours may be a visitor leaving or coming back.
+        if ($event->kind === 'activation') {
+            IntelChangedEvent::dispatch($mapCamera->map_id);
+        }
 
         return response()->json(['id' => $event->id], 201);
     }

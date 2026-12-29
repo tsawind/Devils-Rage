@@ -6,7 +6,8 @@ import { useWatchBoard } from '@/composables/useWatchBoard';
 import { displayAlias } from '@/lib/alias';
 import { eveTimerText, timerLeft } from '@/lib/structureTimer';
 import { unwatchedDoors } from '@/lib/watchBoard';
-import { Timer } from 'lucide-vue-next';
+import VisitorRow from '@/components/map/VisitorRow.vue';
+import { Timer, UserSearch } from 'lucide-vue-next';
 import { computed } from 'vue';
 
 /**
@@ -16,6 +17,7 @@ import { computed } from 'vue';
 const { board, now, refused } = useWatchBoard();
 const { cameras } = useCameras();
 
+const visitors = computed(() => board.value?.visitors ?? []);
 const timers = computed(() => board.value?.timers ?? []);
 const next = computed(() => timers.value.find((timer) => Date.parse(timer.timer_at) > now.value) ?? null);
 const soon = computed(() => next.value !== null && Date.parse(next.value.timer_at) - now.value < 60 * 60_000);
@@ -54,14 +56,21 @@ const scans = computed(() => [...(board.value?.scans ?? [])].sort((a, b) => Date
                 type="button"
                 class="flex items-center gap-1 rounded border border-border/50 bg-background p-1.5 text-muted-foreground hover:border-border hover:text-foreground"
                 :class="soon ? 'border-red-700 text-red-200' : ''"
-                aria-label="Timers and D-scans"
+                aria-label="Timers, visitors and D-scans"
                 :title="next ? `${label(next.system)}: ${next.name ?? next.kind} comes out ${left(next.timer_at)}` : 'Structure timers and the latest D-scans'"
             >
                 <Timer class="size-4" :class="next ? 'text-amber-300' : ''" />
                 <span v-if="next" class="text-[11px] leading-none font-semibold whitespace-nowrap" :class="soon ? 'text-red-200' : 'text-amber-200'">{{ left(next.timer_at).replace('in ', '') }}</span>
+                <span v-if="visitors.length" class="flex items-center gap-0.5 text-[11px] leading-none font-semibold text-orange-300" :title="`${visitors.length} ship${visitors.length === 1 ? '' : 's'} seen that ${visitors.length === 1 ? 'is' : 'are'}n't ours`"
+                    ><UserSearch class="size-3.5" />{{ visitors.length }}</span
+                >
             </button>
         </PopoverTrigger>
         <PopoverContent class="flex max-h-[80vh] w-[26rem] max-w-[95vw] flex-col gap-3 overflow-auto p-3 text-xs" align="start">
+            <section v-if="visitors.length" class="flex flex-col gap-1.5">
+                <h3 class="text-sm font-semibold">Visitors</h3>
+                <VisitorRow v-for="visitor in visitors" :key="visitor.id" :visitor="visitor" />
+            </section>
             <section class="flex flex-col gap-1.5">
                 <h3 class="text-sm font-semibold">Timers</h3>
                 <p v-if="!timers.length" class="text-muted-foreground">None running. Set one with Timer on a structure in the system's Intel.</p>

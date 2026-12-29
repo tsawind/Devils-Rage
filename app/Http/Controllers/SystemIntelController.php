@@ -16,6 +16,7 @@ use App\Support\StructureAge;
 use App\Support\StructureScan;
 use App\Support\SystemAssessment;
 use App\Support\SystemIntelligence;
+use App\Support\VisitorTracker;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -147,6 +148,7 @@ final class SystemIntelController extends Controller
         $data = null;
         if ($validated['kind'] === 'dscan') {
             $pilot = $validated['pilot'] ?? null;
+            VisitorTracker::dscan($mapSolarsystem, $body, $pilot ?? $this->who($user));
             $previous = IntelEntry::query()
                 ->where('map_id', $mapSolarsystem->map_id)
                 ->where('solarsystem_id', $mapSolarsystem->solarsystem_id)

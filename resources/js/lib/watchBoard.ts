@@ -22,7 +22,26 @@ export type TScan = {
 };
 export type TBoardScan = TScan & { id: number; map_solarsystem_id: number; system: string; by: string | null; at: string };
 export type TBoardDoor = { pin: string; map_solarsystem_id: number; name: string };
-export type TWatchBoard = { now: string; timers: TBoardTimer[]; scans: TBoardScan[]; doors: TBoardDoor[] };
+/** 29 Dec: a ship that isn't ours, and what the scans and cameras say about where it is now. */
+export type TVisitor = {
+    id: number;
+    ship: string;
+    type: string;
+    pilot: string | null;
+    pilot_id: number | null;
+    /** here: on the latest scan · crossed / back: jumps seen on a watched hole · missing: off the scans · elsewhere: its system left the map */
+    state: 'here' | 'crossed' | 'back' | 'missing' | 'elsewhere';
+    map_solarsystem_id: number | null;
+    system: string | null;
+    seen_at: string;
+    missing_at: string | null;
+    crossings: { at: string; door: string }[];
+    /** Holes a camera was on the whole time since they were last seen. */
+    watched: string[];
+    open: { name: string; watched_since: string | null }[];
+    sightings: { at: string; seen: boolean; system: string | null; by: string | null }[];
+};
+export type TWatchBoard = { now: string; timers: TBoardTimer[]; scans: TBoardScan[]; doors: TBoardDoor[]; visitors?: TVisitor[] };
 
 /** Minutes before a timer ends that everyone on the map hears about it (0 = it ended). */
 export const WARN_AT = [60, 15, 5, 0] as const;
@@ -56,4 +75,55 @@ export function countsText(counts: Record<string, number>, max = 8): string {
 export function unwatchedDoors(doors: readonly TBoardDoor[], cameras: readonly { map_connection_id: number | null; signature_id: number | null }[]): TBoardDoor[] {
     const pins = new Set(cameras.flatMap((camera) => [camera.map_connection_id ? `c:${camera.map_connection_id}` : '', camera.signature_id ? `h:${camera.signature_id}` : '']));
     return doors.filter((door) => !pins.has(door.pin));
+}
+
+/** "22:41", EVE time. */
+export function eveClock(iso: string): string {
+    return new Date(iso).toISOString().slice(11, 16);
+}
+
+/**
+ * 29 Dec: where a visitor is, in words. It only says what the scans and cameras can tell: a hole
+ * nobody watched the whole time stays a way out.
+ */
+export function visitorVerdict(visitor: TVisitor, label: (name: string) => string): { tone: 'here' | 'out' | 'unsure'; headline: string; detail: string | null } {
+    const system = visitor.system ? label(visitor.system) : 'a system no longer on the map';
+    const seen = eveClock(visitor.seen_at);
+    const names = (list: readonly string[]) => list.map(label).join(', ');
+    const open = visitor.open.map((door) => `${label(door.name)}${door.watched_since ? ` (watched since ${eveClock(door.watched_since)})` : ''}`).join(', ');
+    const last = visitor.crossings[visitor.crossings.length - 1];
+
+    if (visitor.state === 'elsewhere') return { tone: 'unsure', headline: `Last seen ${seen}, in ${system}`, detail: null };
+    if (visitor.state === 'here') {
+        return { tone: 'here', headline: `In ${system}: on scan at ${seen}`, detail: open ? `Could leave unseen through ${open}.` : visitor.watched.length ? 'Every hole is watched.' : null };
+    }
+    if (visitor.state === 'crossed' && last) {
+        return { tone: 'out', headline: `Probably out through ${label(last.door)} at ${eveClock(last.at)}`, detail: `Last on scan in ${system} at ${seen}, then a jump there that wasn't ours.` };
+    }
+    if (visitor.state === 'back' && last) {
+        return { tone: 'unsure', headline: `Probably back in ${system} since ${eveClock(last.at)}`, detail: `Went out and in through ${label(last.door)}. A new D-scan settles it.` };
+    }
+    const gone = visitor.missing_at ? `Not on the ${eveClock(visitor.missing_at)} scan.` : '';
+    if (!visitor.open.length && visitor.watched.length) {
+        return { tone: 'here', headline: `Still in ${system}`, detail: `${gone} Every hole was watched since ${seen}: cloaked, logged off or out of D-scan range.`.trim() };
+    }
+    return {
+        tone: 'unsure',
+        headline: `Gone from D-scan in ${system}`,
+        detail: [gone, visitor.watched.length ? `Not out through ${names(visitor.watched)} (watched).` : '', open ? `Out through ${open}, or cloaked, logged off or out of range.` : 'Cloaked, logged off or out of range.'].filter(Boolean).join(' '),
+    };
+}
+
+/** A pilot typed as a name, or as a zKillboard link (then its number). */
+export function pilotFrom(text: string): { name: string | null; id: number | null } {
+    const id = /character\/(\d+)/.exec(text)?.[1];
+    return id ? { name: null, id: Number(id) } : { name: text.trim() || null, id: null };
+}
+
+/** Probe results with a ship scanned well enough to know its type ("ABC-123, Ship, …, Prospect"). */
+export function hasScannedShip(text: string): boolean {
+    return text.split(/\r?\n/).some((line) => {
+        const row = line.split('\t').map((cell) => cell.trim());
+        return row[1]?.toLowerCase() === 'ship' && Boolean(row[3]);
+    });
 }

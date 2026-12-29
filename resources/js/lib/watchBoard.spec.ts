@@ -1,4 +1,4 @@
-import { countsText, dueWarnings, unwatchedDoors, type TBoardTimer } from '@/lib/watchBoard';
+import { countsText, dueWarnings, hasScannedShip, pilotFrom, unwatchedDoors, visitorVerdict, type TBoardTimer, type TVisitor } from '@/lib/watchBoard';
 import { describe, expect, it } from 'vitest';
 
 const end = Date.parse('2026-12-30T17:30:00Z');
@@ -37,4 +37,38 @@ it('finds the holes nobody watches', () => {
         { pin: 'h:9', map_solarsystem_id: 1, name: 'A7 → TDJ' },
     ];
     expect(unwatchedDoors(doors, [{ map_connection_id: 1, signature_id: null }]).map((door) => door.pin)).toEqual(['h:9']);
+});
+
+describe('where a visitor is', () => {
+    const at = (time: string) => `2026-12-29T${time}:00+00:00`;
+    const prospect: TVisitor = { id: 1, ship: 'P-2', type: 'Prospect', pilot: null, pilot_id: null, state: 'here', map_solarsystem_id: 1, system: 'Daisy', seen_at: at('22:42'), missing_at: null, crossings: [], watched: [], open: [], sightings: [] };
+    const say = (fields: Partial<TVisitor>) => visitorVerdict({ ...prospect, ...fields }, (name) => (name === 'D' ? 'Delta' : name));
+
+    it('on the latest scan', () => {
+        expect(say({ watched: ['D'], open: [{ name: 'B', watched_since: null }] })).toEqual({ tone: 'here', headline: 'In Daisy: on scan at 22:42', detail: 'Could leave unseen through B.' });
+    });
+
+    it('a jump on a watched hole', () => {
+        const crossings = [{ at: at('22:50'), door: 'D' }];
+        expect(say({ state: 'crossed', crossings })).toMatchObject({ tone: 'out', headline: 'Probably out through Delta at 22:50' });
+        expect(say({ state: 'back', crossings: [...crossings, { at: at('23:05'), door: 'D' }] }).headline).toBe('Probably back in Daisy since 23:05');
+    });
+
+    it('off the scan: still in only when every hole was watched', () => {
+        expect(say({ state: 'missing', missing_at: at('22:55'), watched: ['D'] })).toMatchObject({ tone: 'here', headline: 'Still in Daisy' });
+        const unsure = say({ state: 'missing', missing_at: at('22:55'), watched: ['D'], open: [{ name: 'B', watched_since: at('22:52') }] });
+        expect(unsure.tone).toBe('unsure');
+        expect(unsure.detail).toBe('Not on the 22:55 scan. Not out through Delta (watched). Out through B (watched since 22:52), or cloaked, logged off or out of range.');
+        expect(say({ state: 'missing', missing_at: at('22:55') }).tone).toBe('unsure');
+    });
+});
+
+it('reads a pilot from a name or a zKillboard link', () => {
+    expect(pilotFrom('https://zkillboard.com/character/2122955410/')).toEqual({ name: null, id: 2122955410 });
+    expect(pilotFrom(' Charine Saissore ')).toEqual({ name: 'Charine Saissore', id: null });
+});
+
+it('knows a ship on combat probes from a signature', () => {
+    expect(hasScannedShip('CMX-188\tShip\tExpedition Frigate\tProspect\t100.0%\t1.00 AU')).toBe(true);
+    expect(hasScannedShip('CMX-188\tShip\t\t\t8.6%\t1.00 AU\nLSD-025\tCosmic Signature\tRelic Site\tRuins\t65.7%\t1 AU')).toBe(false);
 });
