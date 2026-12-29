@@ -182,6 +182,9 @@ Route::middleware('auth')->group(function () {
     // Patch 55: a system's intel: structures / POS, D-scans, fits, screenshots, notes, and who lives there.
     // 28 Dec: timers, the latest D-scans and who can come in, for the whole map; and whose farm a corp is.
     Route::get('maps/{map}/watch-board', [WatchBoardController::class, 'show'])->middleware('throttle:120,1')->name('maps.watch-board');
+    // 29 Dec: ships that aren't ours: who flies them, and those on a combat scan.
+    Route::put('map-visitors/{mapVisitor}', [\App\Http\Controllers\MapVisitorController::class, 'update'])->middleware('throttle:60,1')->name('map-visitors.update');
+    Route::post('map-solarsystems/{mapSolarsystem}/combat-scan', [\App\Http\Controllers\MapVisitorController::class, 'combatScan'])->middleware('throttle:60,1')->name('map-solarsystems.combat-scan');
     Route::put('maps/{map}/intel-groups', [WatchBoardController::class, 'linkGroup'])->middleware('throttle:60,1')->name('maps.intel-groups.update');
     Route::get('map-solarsystems/{mapSolarsystem}/intel', [SystemIntelController::class, 'show'])->name('map-solarsystems.intel.show');
     Route::post('map-solarsystems/{mapSolarsystem}/intel/structures', [SystemIntelController::class, 'storeStructure'])->name('map-solarsystems.intel.structures.store');

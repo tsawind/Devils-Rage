@@ -14,6 +14,7 @@ use App\Models\MapSolarsystem;
 use App\Models\Solarsystem;
 use App\Models\User;
 use App\Support\DscanIntel;
+use App\Support\VisitorTracker;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -84,6 +85,7 @@ final class WatchBoardController extends Controller
                 'change' => $entry->data['change'] ?? null,
             ])->values()->all(),
             'doors' => $this->doors($map, $pressing),
+            'visitors' => VisitorTracker::board($map),
         ]);
     }
 

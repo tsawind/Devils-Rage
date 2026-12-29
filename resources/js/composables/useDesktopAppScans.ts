@@ -1,10 +1,11 @@
 import { copyHeldWayBack, heldWayBack } from '@/composables/signatures/wayBack';
 import { useShowMap } from '@/composables/useShowMap';
 import { displayAlias } from '@/lib/alias';
+import MapVisitorController from '@/actions/App/Http/Controllers/MapVisitorController';
 import SystemIntelController from '@/actions/App/Http/Controllers/SystemIntelController';
 import { APP_COPY_EVENT, APP_INTEL_EVENT, APP_SCAN_EVENT, inDesktopApp, rememberAppScan, scanCharacter, type TAppScan } from '@/lib/desktopApp';
 import { jsonFetch } from '@/lib/jsonFetch';
-import { countsText, type TScan } from '@/lib/watchBoard';
+import { countsText, hasScannedShip, type TScan } from '@/lib/watchBoard';
 import { signatureParser } from '@/lib/SignatureParser';
 import { signatureToast as toast } from '@/lib/signatureToast';
 import { hasStructureLink, linkedSystemName, readCopiedText } from '@/lib/structureText';
@@ -24,6 +25,7 @@ export function useDesktopAppScans(): void {
 
     useEventListener(window, APP_SCAN_EVENT, (raw: Event) => {
         const scan = (raw as CustomEvent<TAppScan>).detail;
+        if (scan && hasScannedShip(scan.text)) sendCombatScan(scan);
         // After the signature panels had their turn.
         setTimeout(() => {
             if (!scan || scan.claimed || scan.toasted) return;
@@ -57,6 +59,14 @@ export function useDesktopAppScans(): void {
             paste(system, where);
         }, 0);
     });
+
+    /** 29 Dec: ships on combat probes: who's still in that system (the watch board's visitors). */
+    function sendCombatScan(scan: TAppScan): void {
+        const where = scanCharacter(scan, page.props.map_characters)?.status?.solarsystem_id;
+        const store = tryUseMapStore();
+        const system = where && store ? [...store.systems.values()].find((candidate) => candidate.solarsystem_id === where) : null;
+        if (system) void jsonFetch(MapVisitorController.combatScan(system.id).url, 'POST', { body: scan.text.slice(0, 20_000), pilot: scan.character_name });
+    }
 
     /**
      * Patch 57: a D-scan or overview rows with structures copied in EVE: the structures go into
