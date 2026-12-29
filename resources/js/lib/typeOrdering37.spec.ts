@@ -34,6 +34,42 @@ describe('patch 37: Type lists', () => {
     });
 });
 
+describe('29 Dec: a letter is a code first', () => {
+    const c3 = [
+        { id: 1, signature: 'U210', target_class: 'l', extra: null },
+        { id: 2, signature: 'K162', target_class: 'n', extra: null },
+        { id: 3, signature: 'K346', target_class: 'n', extra: null },
+        { id: 4, signature: 'N770', target_class: '5', extra: null },
+        { id: 5, signature: 'N968', target_class: '3', extra: null },
+    ];
+    const others = [
+        { id: 6, signature: 'N432', target_class: '5', extra: null },
+        { id: 7, signature: 'C248', target_class: 'n', extra: null },
+    ];
+    const typed = (query: string) =>
+        typeSections({ here: c3, elsewhere: others, staticNames: ['U210'], standingClass: '3', query, counts: new Map(), offers: () => true, matches: () => false }).map((section) => [
+            section.key,
+            section.items.map((type) => type.signature),
+        ]);
+
+    it('puts N770 on top for "N", then what leads to nullsec, then N codes from elsewhere', () => {
+        expect(typed('n').slice(0, 3)).toEqual([
+            ['starts', ['N770', 'N968']],
+            ['match', ['K162', 'K346', 'C248']],
+            ['starts-other', ['N432']],
+        ]);
+    });
+
+    it('keeps finding it as you type on, and lists every type once', () => {
+        expect(typed('n7')[0]).toEqual(['starts', ['N770']]);
+        expect(typed('n').flatMap(([, names]) => names)).toHaveLength(7);
+    });
+
+    it('a number still means the class it leads to', () => {
+        expect(typed('5')[0]).toEqual(['match', ['N770', 'N432']]);
+    });
+});
+
 describe('patch 37: frigate holes are not rare', () => {
     it('lists A009 with the other holes and keeps Thera / drifters rare', async () => {
         const { isRareType } = await import('@/lib/typeOrdering');

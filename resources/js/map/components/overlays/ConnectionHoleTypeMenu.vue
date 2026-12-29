@@ -59,12 +59,12 @@ const sides = computed(() => {
     return list.toSorted((a, b) => Number(b.system.id === here) - Number(a.system.id === here));
 });
 
-function typesFor(side: { system: TMapSolarsystem; other: TMapSolarsystem }): { k162: TSideEntry[]; statics: TSideEntry[]; fits: TSideEntry[]; other: TSideEntry[] } {
-    const empty = { k162: [], statics: [], fits: [], other: [] };
+function typesFor(side: { system: TMapSolarsystem; other: TMapSolarsystem }): { starts: TSideEntry[]; k162: TSideEntry[]; statics: TSideEntry[]; fits: TSideEntry[]; other: TSideEntry[] } {
+    const empty = { starts: [], k162: [], statics: [], fits: [], other: [] };
     if (wormholeCategoryId === null) return empty;
     const standing = side.system.solarsystem.class;
     const staticNames = (side.system.solarsystem.statics ?? []).map((value) => value.name.toUpperCase());
-    const result: { k162: TSideEntry[]; statics: TSideEntry[]; fits: TSideEntry[]; other: TSideEntry[] } = { k162: [], statics: [], fits: [], other: [] };
+    const result: ReturnType<typeof typesFor> = { starts: [], k162: [], statics: [], fits: [], other: [] };
     for (const type of getTypesByCategory(wormholeCategoryId)) {
         if (!typeSearchMatches(typed.value, type)) continue;
         const entry = { type, sideId: side.system.id, hint: k162Hint(type, standing) };
@@ -86,6 +86,15 @@ function typesFor(side: { system: TMapSolarsystem; other: TMapSolarsystem }): { 
     result.statics.sort(order);
     result.fits.sort(order);
     result.other.sort(order);
+    // 29 Dec: the codes that start with what was typed come first ("N" = N770 before what leads to nullsec).
+    const code = typed.value.trim().toUpperCase();
+    if (code) {
+        const starts = (entry: TSideEntry) => entry.type.signature.toUpperCase().startsWith(code);
+        for (const key of ['statics', 'k162', 'fits', 'other'] as const) {
+            result.starts.push(...result[key].filter(starts));
+            result[key] = result[key].filter((entry) => !starts(entry));
+        }
+    }
     return result;
 }
 
@@ -152,6 +161,7 @@ function pick(entry: { type: TSignatureType; sideId: number }): void {
                         {{ typed ? `Search: ${typed.toUpperCase()} · Backspace to edit` : `Types that spawn in ${sideName(side.system.id)} · type to search` }}
                     </ContextMenuLabel>
                     <template v-for="group in [
+                        { key: 'starts', label: `Starts with ${typed.toUpperCase()}`, items: typesFor(side).starts },
                         { key: 'statics', label: 'Statics', items: typesFor(side).statics },
                         { key: 'k162', label: 'K162', items: typesFor(side).k162 },
                         { key: 'fits', label: `Lead to ${sideName(side.other.id)}'s class`, items: typesFor(side).fits },

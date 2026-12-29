@@ -359,7 +359,7 @@ function removeSignature(): void {
                 </ContextMenuSubTrigger>
                 <ContextMenuSubContent class="max-h-80 w-56 overflow-y-auto" @keydown.capture="handleTypeKeydown">
                     <ContextMenuLabel class="text-[11px] font-normal text-muted-foreground">
-                        {{ typed ? `Search: ${typed.toUpperCase()} · Backspace to edit` : 'Type to search · 1-6, h, l, n, f lift that class to the top' }}
+                        {{ typed ? `Search: ${typed.toUpperCase()} · Backspace to edit` : 'Type a code (N770) · 1-6, h, l, n, f also find holes to that class' }}
                     </ContextMenuLabel>
                     <template v-for="group in typeGroups" :key="group.key">
                         <ContextMenuLabel class="text-[11px] font-normal text-muted-foreground">{{ group.label }}</ContextMenuLabel>

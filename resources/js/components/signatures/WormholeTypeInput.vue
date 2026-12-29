@@ -6,7 +6,7 @@ import { useMapUserSettings } from '@/composables/useMapUserSettings';
 import { typeSearchMatches } from '@/lib/arming';
 import { comboboxRowText, flattenComboboxSections, type TComboboxRow } from '@/lib/comboboxSections';
 import { k162Classes, k162Hint, k162Order, offersK162 } from '@/lib/k162';
-import { isQuickKey, isRareType, oftenSeen, oftenSeenCounts, quickKeyRank, startsWithFirst } from '@/lib/typeOrdering';
+import { isQuickKey, isRareType, oftenSeen, oftenSeenCounts, quickKeySections, startsWithFirst } from '@/lib/typeOrdering';
 import { useMapStore } from '@/map/store/mapStore';
 import type { TSignatureType } from '@/types/models';
 import { computed, ref, watch } from 'vue';
@@ -92,15 +92,12 @@ const rows = computed<TComboboxRow<TSignatureType | null>[]>(() => {
     // Patch 20: a quick key lifts its matches to the top and keeps everything else below.
     if (isQuickKey(needle)) {
         const all = [...statics.value, ...k162_options.value, ...often.value, ...common, ...otherCommon, ...rare];
-        const ranked = all
-            .map((option, index) => ({ option, index, rank: quickKeyRank(needle, option, upperStatics) }))
-            .filter((entry) => entry.rank !== null)
-            .toSorted((a, b) => (a.rank as number) - (b.rank as number) || a.index - b.index)
-            .map((entry) => entry.option);
-        const lifted = new Set(ranked.map((option) => option.id));
+        const elsewhere = new Set(others.map((option) => option.id));
+        const top = quickKeySections(needle, all, (option) => !elsewhere.has(option.id), upperStatics);
+        const lifted = new Set(top.flatMap((group) => group.items.map((option) => option.id)));
         const rest = (items: TSignatureType[]) => items.filter((option) => !lifted.has(option.id));
         return flattenComboboxSections<TSignatureType | null>([
-            { key: 'match', heading: `Matches ${needle.toUpperCase()}`, items: ranked },
+            ...top.map((group) => ({ key: group.key, heading: group.label, items: group.items })),
             { key: 'statics', heading: 'Statics', items: rest(statics.value) },
             { key: 'k162', heading: 'K162', items: rest(k162_options.value) },
             { key: 'often', heading: 'Often seen on this map', items: rest(often.value) },

@@ -10,6 +10,7 @@ import { isK162Frigate, k162Classes, k162Order } from '@/lib/k162';
  * drifters). A quick key (1–6, h, l, n, f) doesn't hide anything: it lifts the
  * matching types to the top — "5" puts K162 C5 first, then K162 ranges with a
  * C5 in them, the static that goes to a C5, then the other holes to a C5.
+ * 29 Dec: a letter is the start of a code first ("N" = N770), then what leads there (nullsec).
  */
 
 type TOrderType = { id: number; signature: string; target_class?: string | null; extra?: string | null };
@@ -45,6 +46,36 @@ export function quickKeyRank(key: string, type: TOrderType, staticNames: readonl
     }
     if (!matchesQuickKey(normalized, type)) return null;
     return staticNames.includes(type.signature.toUpperCase()) ? 2 : 3;
+}
+
+const LEADS: Record<string, string> = { h: 'Leads to highsec', l: 'Leads to lowsec', n: 'Leads to nullsec', f: 'Frigate holes' };
+
+/**
+ * 29 Dec (Tsa: "N770" typed in a C3 came after everything to nullsec): what a quick key puts on
+ * top. The codes that start with it and spawn here, what leads to that class, then the codes
+ * that start with it but aren't listed for where you stand.
+ */
+export function quickKeySections<T extends TOrderType>(
+    key: string,
+    all: readonly T[],
+    spawnsHere: (type: T) => boolean,
+    staticNames: readonly string[],
+): { key: string; label: string; items: T[] }[] {
+    const needle = key.trim().toLowerCase();
+    const letter = needle.toUpperCase();
+    const starts = startsWithFirst(needle, all);
+    const here = starts.filter(spawnsHere);
+    const taken = new Set(starts.map((type) => type.id));
+    const leads = all
+        .map((type, index) => ({ type, index, rank: taken.has(type.id) ? null : quickKeyRank(needle, type, staticNames) }))
+        .filter((entry) => entry.rank !== null)
+        .toSorted((a, b) => (a.rank as number) - (b.rank as number) || a.index - b.index)
+        .map((entry) => entry.type);
+    return [
+        { key: 'starts', label: `Starts with ${letter}`, items: here },
+        { key: 'match', label: LEADS[needle] ?? `Matches ${letter}`, items: leads },
+        { key: 'starts-other', label: `Starts with ${letter} (not listed for this class)`, items: starts.filter((type) => !spawnsHere(type)) },
+    ];
 }
 
 /**
@@ -122,16 +153,10 @@ export function typeSections<T extends TOrderType & { name?: string | null; spaw
     ];
     const needle = params.query.trim().toLowerCase();
     if (isQuickKey(needle)) {
-        const all = groups.flatMap((group) => group.items);
-        const ranked = all
-            .map((type, index) => ({ type, index, rank: quickKeyRank(needle, type, upperStatics) }))
-            .filter((entry) => entry.rank !== null)
-            .toSorted((a, b) => (a.rank as number) - (b.rank as number) || a.index - b.index)
-            .map((entry) => entry.type);
-        const lifted = new Set(ranked);
-        return [{ key: 'match', label: `Matches ${needle.toUpperCase()}`, items: ranked }, ...groups.map((group) => ({ ...group, items: group.items.filter((type) => !lifted.has(type)) }))].filter(
-            (group) => group.items.length,
-        );
+        const spawning = new Set(params.here);
+        const top = quickKeySections(needle, groups.flatMap((group) => group.items), (type) => spawning.has(type), upperStatics);
+        const lifted = new Set(top.flatMap((group) => group.items));
+        return [...top, ...groups.map((group) => ({ ...group, items: group.items.filter((type) => !lifted.has(type)) }))].filter((group) => group.items.length);
     }
     // Patch 37: names that start with what you typed come first ("C2" → C248), the ones that
     // spawn here before the rest.
