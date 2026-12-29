@@ -1,9 +1,43 @@
+import { useCameras } from '@/composables/useCameras';
 import { displayAlias } from '@/lib/alias';
 import { signatureToast as toast } from '@/lib/signatureToast';
 import { updateMapConnection } from '@/map/actions/updateMapConnection';
 import type { MapStore } from '@/map/store/mapStore';
 import type { TMapConnection } from '@/pages/maps';
 import { watch } from 'vue';
+
+function pipeName(store: MapStore, connection: TMapConnection): string {
+    const end = (id: number) => {
+        const system = store.systems.get(id);
+        return displayAlias(system?.alias) || system?.solarsystem?.name || '?';
+    };
+    return `${end(connection.from_map_solarsystem_id)}↔${end(connection.to_map_solarsystem_id)}`;
+}
+
+/**
+ * 29 Dec (Tsa: "Now you can see what a reduced hole looks like"): a camera saw its hole get smaller
+ * after a jump. The map says so and offers to mark it; it never marks it by itself.
+ */
+export function useHoleShrunkToasts(store: MapStore): void {
+    const { activations } = useCameras();
+    const told = new Set<number>();
+    watch(activations, (list) => {
+        for (const item of list) {
+            if (item.kind !== 'shrunk' || told.has(item.eventId) || Date.now() - item.at > 60_000) continue;
+            told.add(item.eventId);
+            const connection = item.connectionId === null ? undefined : store.connections.get(item.connectionId);
+            const status = String(connection?.mass_status ?? 'fresh');
+            const known = status === 'reduced' || status === 'critical';
+            toast.warning(`◔ ${connection ? pipeName(store, connection) : 'A watched hole'} got smaller`, {
+                // Two cameras on one hole say it once.
+                id: `shrunk-${item.connectionId ?? item.signatureId ?? item.eventId}`,
+                description: known ? `Seen by ${item.cameraName}. It was marked ${status} already.` : `Seen by ${item.cameraName}, right after a jump: it looks reduced.`,
+                action: connection && !known ? { label: 'Mark reduced', onClick: () => updateMapConnection(connection, { mass_status: 'reduced' }) } : undefined,
+                duration: 20_000,
+            });
+        }
+    });
+}
 
 /**
  * Patch 33: tell everyone on the map when the jump log marks a hole reduced or critical
@@ -13,13 +47,7 @@ export function useMassLogToasts(store: MapStore): void {
     const seen = new Map<number, { status: string; rolled: boolean }>();
     let primed = false;
 
-    const nameOf = (connection: TMapConnection): string => {
-        const end = (id: number) => {
-            const system = store.systems.get(id);
-            return displayAlias(system?.alias) || system?.solarsystem?.name || '?';
-        };
-        return `${end(connection.from_map_solarsystem_id)}↔${end(connection.to_map_solarsystem_id)}`;
-    };
+    const nameOf = (connection: TMapConnection): string => pipeName(store, connection);
 
     watch(
         () => [...store.connections.values()].map((connection) => `${connection.id}:${connection.mass_status}:${connection.should_have_rolled ? 1 : 0}`).join('|'),

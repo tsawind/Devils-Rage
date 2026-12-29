@@ -45,6 +45,8 @@ final class MapCameraEventController extends Controller
             'clip' => ['sometimes', 'file', 'max:'.$maxKb, 'mimetypes:video/webm,video/mp4,video/x-matroska,application/octet-stream'],
             'still' => ['sometimes', 'file', 'max:'.$maxKb, 'mimes:jpg,jpeg,png,webp'],
             'incident_id' => ['sometimes', 'nullable', 'integer'],
+            // 29 Dec: one of the sender's own characters on that PC changed system right before it.
+            'ours' => ['sometimes', 'boolean'],
         ]);
         // Patch 62p: part of an incident this pilot's cameras already reported (same map, the
         // last few minutes); anything else starts its own.
@@ -63,7 +65,8 @@ final class MapCameraEventController extends Controller
         }
 
         // 30 Nov: one of our tracked pilots just jumped this hole: it's us, not an activation to announce.
-        $friendly = \App\Support\CameraPilots::recentFriendlyJump($mapCamera->map_connection_id);
+        $jump = $data['kind'] === 'shrunk' ? null : \App\Support\CameraPilots::recentFriendlyJump($mapCamera, $data['kind']);
+        $friendly = $jump instanceof MapConnectionJump || ($data['ours'] ?? false);
         $event = MapCameraEvent::query()->create([
             'map_camera_id' => $mapCamera->id,
             'incident_id' => $incident?->id,
@@ -75,14 +78,14 @@ final class MapCameraEventController extends Controller
             'while_playing' => (bool) ($data['while_playing'] ?? false),
             'clip_path' => $clip !== null && self::roomForClips() ? $clip->storeAs($folder, Str::uuid()->toString().self::clipExtension($clip), self::DISK) : null,
             'still_path' => $still !== null ? $still->storeAs($folder, Str::uuid()->toString().'.jpg', self::DISK) : null,
-            'state' => $friendly instanceof \App\Models\MapConnectionJump ? 'confirmed' : 'new',
-            'side' => $friendly instanceof \App\Models\MapConnectionJump ? 'friendly' : null,
-            'map_connection_jump_id' => $friendly?->id,
+            'state' => $friendly ? 'confirmed' : 'new',
+            'side' => $friendly ? 'friendly' : null,
+            'map_connection_jump_id' => $jump?->id,
             'happened_at' => $happened,
             'expires_at' => now()->addHours((int) config('cameras.clip_hours')),
         ]);
         $mapCamera->fill(['last_seen_at' => now()])->save();
-        if ($friendly instanceof \App\Models\MapConnectionJump) {
+        if ($friendly) {
             return response()->json(['id' => $event->id, 'friendly' => true], 201);
         }
         CameraActivityEvent::dispatch(

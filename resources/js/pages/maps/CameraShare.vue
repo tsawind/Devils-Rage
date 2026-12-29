@@ -811,12 +811,24 @@ async function report(key: string, hit: THit): Promise<void> {
     // 30 Nov (Tsa: closing the Locations window, or a scan result going away, set off "Activation
     // · while playing"): a picture-only hit on the client you're clicking or typing in right now
     // is your own window changing, not a jump. Heard by sound too, it still counts.
-    if (hit.playing && hit.heardBy === 'picture' && appActive.value.character === box.client && appActive.value.idleMs < 4000) {
+    if (hit.kind !== 'shrunk' && hit.playing && hit.heardBy === 'picture' && appActive.value.character === box.client && appActive.value.idleMs < 4000) {
         quietSkipped.value = { ...quietSkipped.value, [key]: (quietSkipped.value[key] ?? 0) + 1 };
         return;
     }
     runs.set(key, { ...run, hits: run.hits + 1, kinds: { ...run.kinds, [hit.kind]: (run.kinds[hit.kind] ?? 0) + 1 }, lastHit: `${hit.kind} · ${hit.heardBy}${hit.playing ? ' · while playing' : ''} · ${hit.at.toLocaleTimeString()}` });
     const client = box.client ?? '';
+    // 29 Dec: one of your own characters jumped: noted as friendly, no alarm and no clip.
+    if (hit.ours) {
+        if (client) appSignal(`camera-hit?name=${encodeURIComponent(client)}&kind=${encodeURIComponent('own jump')}`);
+        await jsonFetch(MapCameraEventController.store(run.id).url, 'POST', {
+            kind: hit.kind,
+            strength: hit.strength,
+            heard_by: hit.heardBy,
+            happened_at: hit.at.toISOString(),
+            ours: true,
+        });
+        return;
+    }
     const open = incidents.get(client);
     const joins = open && Date.now() - open.startedAt < INCIDENT_MS;
     // 19 Dec: a new incident goes to the app too: the client's watch session logs it and its
@@ -908,9 +920,9 @@ watch(
     },
 );
 function onWatchHit(event: Event): void {
-    const hit = (event as CustomEvent<{ client?: string; key?: string; kind?: THitKind; strength?: number; playing?: boolean }>).detail;
+    const hit = (event as CustomEvent<{ client?: string; key?: string; kind?: THitKind; strength?: number; playing?: boolean; ours?: boolean }>).detail;
     const box = boxes.value.find((item) => item.key.replace(/[^a-z0-9]/gi, '') === hit?.key && item.client === hit?.client);
-    if (box && hit?.kind) runs.get(box.key)?.camera.nativeHit(hit.kind, Number(hit.strength) || 50, Boolean(hit.playing));
+    if (box && hit?.kind) runs.get(box.key)?.camera.nativeHit(hit.kind, Number(hit.strength) || 50, Boolean(hit.playing), Boolean(hit.ours));
 }
 function onWatchFailed(event: Event): void {
     const client = (event as CustomEvent<{ client?: string }>).detail?.client;
@@ -1357,7 +1369,7 @@ function boxStyle(box: TBox): Record<string, string> {
 
 const STATE_LABEL: Record<TRun['state'], string> = { starting: 'Starting…', live: 'Live', paused: 'Paused', reconnecting: 'Reconnecting…', failed: 'Stopped', standby: 'Standby' };
 /** Patch 62f: what a box's hits were, in words. */
-const HIT_LABEL: Record<string, string> = { activation: '⚡ activations', appeared: '＋ ships in', vanished: '－ ships out', scan_new: '＋ new results', scan_gone: '－ results gone', local_in: '＋ in local', local_out: '－ left local' };
+const HIT_LABEL: Record<string, string> = { activation: '⚡ activations', appeared: '＋ ships in', vanished: '－ ships out', scan_new: '＋ new results', scan_gone: '－ results gone', local_in: '＋ in local', local_out: '－ left local', shrunk: '◔ smaller' };
 function hitSummary(run: { kinds: Record<string, number> }): string {
     return Object.entries(run.kinds)
         .map(([kind, count]) => `${count} ${HIT_LABEL[kind] ?? kind}`)

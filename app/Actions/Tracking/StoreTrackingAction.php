@@ -25,6 +25,7 @@ use App\Models\SignatureCategory;
 use App\Models\Solarsystem;
 use App\Traits\PositionsMapSolarsystems;
 use App\Support\Broadcasting\MapBroadcaster;
+use App\Support\CameraPilots;
 use App\Support\ChainMemory;
 use App\Support\HoleNumbers;
 use App\Utilities\StargatePairDetector;
@@ -174,6 +175,7 @@ final readonly class StoreTrackingAction
                 $jumped = Signature::query()->find($data->signature_id);
                 if ($jumped instanceof Signature) {
                     HoleNumbers::remember($jumped);
+                    CameraPilots::followHole($jumped);
                 }
 
                 $this->fillFarSideK162Action->handle($connection->id);

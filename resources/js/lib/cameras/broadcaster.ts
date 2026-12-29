@@ -1,5 +1,5 @@
 import { ClipRecorder } from '@/lib/cameras/clipRecorder';
-import { averagePrint, countRows, DETECT, frameChange, printLikeness, RowWatch, soundPrint, SpikeWatch, toGrey } from '@/lib/cameras/detector';
+import { averagePrint, countRows, DETECT, frameChange, JumpWatch, printLikeness, RowWatch, soundPrint, SpikeWatch, toGrey } from '@/lib/cameras/detector';
 import { publish, QUALITY, type TQuality, type TRelayPass, type TRtcSession } from '@/lib/cameras/rtc';
 
 /**
@@ -16,8 +16,8 @@ export type TBoxRect = { x: number; y: number; w: number; h: number };
  * rows = ships on the overview; scan = probe scanner results; local = pilots in local.
  */
 export type TDetectMode = 'off' | 'flash' | 'rows' | 'scan' | 'local';
-export type THitKind = 'activation' | 'appeared' | 'vanished' | 'scan_new' | 'scan_gone' | 'local_in' | 'local_out';
-export type THit = { kind: THitKind; strength: number; heardBy: 'picture' | 'sound' | 'both'; at: Date; still: Blob | null; playing?: boolean };
+export type THitKind = 'activation' | 'appeared' | 'vanished' | 'scan_new' | 'scan_gone' | 'local_in' | 'local_out' | 'shrunk';
+export type THit = { kind: THitKind; strength: number; heardBy: 'picture' | 'sound' | 'both'; at: Date; still: Blob | null; playing?: boolean; ours?: boolean };
 
 /** Row counting modes and what more / fewer rows means. */
 const ROW_KINDS: Partial<Record<TDetectMode, [THitKind, THitKind]>> = {
@@ -280,6 +280,7 @@ export class BoxCamera {
     private rowsQuietUntil = 0;
     private previous: Uint8Array | null = null;
     private spike = new SpikeWatch();
+    private jump = new JumpWatch(this.spike, DETECT.width);
     private rows = new RowWatch();
     private pending: THit | null = null;
     private pendingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -325,6 +326,7 @@ export class BoxCamera {
         this.canvas.width = size.width;
         this.canvas.height = size.height;
         this.spike = new SpikeWatch({ spreads: spreadsFor(this.strictness) + (this.playing ? 3 : 0) });
+        this.jump = new JumpWatch(this.spike, DETECT.width);
         this.rows = new RowWatch(rowsFramesFor(this.strictness) * (this.playing ? 2 : 1));
         this.previous = null;
     }
@@ -334,6 +336,7 @@ export class BoxCamera {
         if (strictness === this.strictness) return;
         this.strictness = strictness;
         this.spike = new SpikeWatch({ spreads: spreadsFor(strictness) + (this.playing ? 3 : 0) });
+        this.jump = new JumpWatch(this.spike, DETECT.width);
         this.rows.steadyFrames = rowsFramesFor(strictness) * (this.playing ? 2 : 1);
     }
 
@@ -368,10 +371,10 @@ export class BoxCamera {
 
     /** 28 Dec: the app looks for hits itself (nativeWatch); this only shows the meter and passes them on. */
     native = false;
-    nativeHit(kind: THitKind, strength: number, playing: boolean): void {
+    nativeHit(kind: THitKind, strength: number, playing: boolean, ours = false): void {
         if (this.paused) return;
         this.playing = playing;
-        this.found({ kind, strength, heardBy: 'picture' });
+        this.found({ kind, strength, heardBy: 'picture', ours });
     }
 
     /** Patch 62p: a trigger isn't streamed or recorded, so it doesn't draw its picture either. */
@@ -445,7 +448,7 @@ export class BoxCamera {
         } else if (this.detect === 'flash') {
             const change = this.previous ? frameChange(grey, this.previous) : 0;
             this.level = Math.min(100, Math.round(change * 4));
-            const strength = this.previous ? this.spike.push(change, now) : 0;
+            const strength = this.jump.push(grey, now);
             if (strength) this.found({ kind: 'activation', strength, heardBy: 'picture' });
         } else {
             const change = this.rows.push(countRows(grey, width, height));

@@ -368,6 +368,10 @@ final class MapCameraController extends Controller
      */
     private function rememberHole(MapCamera $camera): void
     {
+        // 29 Dec: and the other way round, a hole that has its pipe by now is watched on the pipe.
+        if ($camera->map_connection_id === null && $camera->signature_id !== null) {
+            $camera->map_connection_id = Signature::query()->whereKey($camera->signature_id)->value('map_connection_id');
+        }
         if ($camera->map_connection_id === null || $camera->signature_id !== null) {
             return;
         }

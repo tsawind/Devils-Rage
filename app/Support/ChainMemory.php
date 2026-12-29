@@ -351,6 +351,7 @@ final class ChainMemory
                 ->whereIn('map_solarsystem_id', [$from, $to])
                 ->whereNull('map_connection_id')
                 ->update(['map_connection_id' => $connection->id]);
+            Signature::query()->where('map_connection_id', $connection->id)->get()->each(CameraPilots::followHole(...));
         }
 
         return (int) $connection->id;

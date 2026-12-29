@@ -5,7 +5,7 @@
  */
 export const HOLD_CLOAK_SECONDS = 60;
 
-export type TCameraActivityKind = 'activation' | 'appeared' | 'vanished' | 'scan_new' | 'scan_gone' | 'local_in' | 'local_out';
+export type TCameraActivityKind = 'activation' | 'appeared' | 'vanished' | 'scan_new' | 'scan_gone' | 'local_in' | 'local_out' | 'shrunk';
 
 export type TActivation = {
     eventId: number;
@@ -72,6 +72,12 @@ function activityBy(list: readonly TActivation[], now: number, keyOf: (item: TAc
 export function addActivation(list: readonly TActivation[], item: TActivation, now: number): TActivation[] {
     if (list.some((known) => known.eventId === item.eventId)) return [...list];
     return [...list.filter((known) => now - known.at < 86_400_000), item];
+}
+
+/** 29 Dec: ones that turned out to be ours, or that someone said were nothing, come off the map. */
+export function withoutSettled(list: readonly TActivation[], events: readonly { id: number; state: string; side: string | null }[]): TActivation[] {
+    const settled = new Set(events.filter((event) => event.side === 'friendly' || event.state === 'dismissed').map((event) => event.id));
+    return list.filter((item) => !settled.has(item.eventId));
 }
 
 /** "Activation ×3 · cloak 42s" */

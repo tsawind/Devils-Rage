@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Events\Cameras\CamerasChangedEvent;
 
 use App\Enums\LifetimeStatus;
 use App\Enums\MassStatus;
 use App\Enums\ShipSize;
 use App\Support\Actor;
+use App\Support\CameraPilots;
 use App\Support\HoleNumbers;
 use App\Support\LifeMarks;
 use Carbon\CarbonImmutable;
@@ -115,28 +115,10 @@ final class Signature extends Model
                 $signature->checked_note = self::checkNote($signature->isDirty('mass_status') ? $signature->getAttributes()['mass_status'] ?? null : null, $signature->isDirty('lifetime') ? $signature->getAttributes()['lifetime'] ?? null : null);
             }
         });
-        // Patch 45: a hole watched before anyone jumped it: its new pipe is watched.
+        // Patch 45 / 62b: what watched the hole before anyone jumped it watches its new pipe.
         self::saved(function (Signature $signature): void {
-            if ($signature->mass_watched_at === null || $signature->map_connection_id === null || ! $signature->wasChanged('map_connection_id')) {
-                return;
-            }
-            MapConnection::query()->whereKey($signature->map_connection_id)->whereNull('mass_watched_at')->update([
-                'mass_watched_at' => $signature->mass_watched_at,
-                'mass_watched_by_name' => $signature->mass_watched_by_name,
-                'mass_watch_open' => true,
-                'mass_watch_touched_at' => now(),
-            ]);
-        });
-        // Patch 62b: a camera on this hole before anyone jumped it now watches the new pipe.
-        self::saved(function (Signature $signature): void {
-            if ($signature->map_connection_id === null || ! $signature->wasChanged('map_connection_id')) {
-                return;
-            }
-            $moved = MapCamera::query()->where('signature_id', $signature->id)->whereNull('map_connection_id')->update(['map_connection_id' => $signature->map_connection_id]);
-            MapCameraEvent::query()->where('signature_id', $signature->id)->whereNull('map_connection_id')->update(['map_connection_id' => $signature->map_connection_id]);
-            $mapId = MapCamera::query()->where('signature_id', $signature->id)->value('map_id');
-            if ($moved > 0 && $mapId !== null) {
-                CamerasChangedEvent::dispatch((int) $mapId);
+            if ($signature->map_connection_id !== null && $signature->wasChanged('map_connection_id')) {
+                CameraPilots::followHole($signature);
             }
         });
         // Patch 39: a hole number handed out is remembered by its system (numbers only count up).

@@ -7,6 +7,7 @@ namespace App\Actions\MapConnections;
 use App\Enums\ConnectionType;
 use App\Models\MapConnection;
 use App\Models\MapConnectionJump;
+use App\Support\CameraPilots;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -34,7 +35,7 @@ final class ClaimPendingConnectionJumpsAction
         $from_solarsystem_id = $mapConnection->fromMapSolarsystem->solarsystem_id;
         $to_solarsystem_id = $mapConnection->toMapSolarsystem->solarsystem_id;
 
-        MapConnectionJump::query()
+        $claimed = MapConnectionJump::query()
             ->whereNull('map_connection_id')
             ->where('map_id', $mapConnection->map_id)
             ->where('created_at', '>=', now()->subSeconds(self::CLAIM_WINDOW_SECONDS))
@@ -49,5 +50,8 @@ final class ClaimPendingConnectionJumpsAction
                 )
             )
             ->update(['map_connection_id' => $mapConnection->id]);
+        if ($claimed > 0) {
+            CameraPilots::settle($mapConnection->id);
+        }
     }
 }

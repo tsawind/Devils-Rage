@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Actions\Tracking\StoreTrackingAction;
+use App\Data\TrackingData;
 use App\Enums\Permission;
 use App\Events\Cameras\CameraActivityEvent;
 use App\Events\Cameras\CameraDirectEvent;
@@ -13,10 +15,12 @@ use App\Models\MapAccess;
 use App\Models\MapCamera;
 use App\Models\MapCameraEvent;
 use App\Models\MapConnection;
+use App\Models\MapConnectionJump;
 use App\Models\MapSolarsystem;
 use App\Models\Signature;
 use App\Models\User;
 use App\Support\CameraPass;
+use App\Support\CameraPilots;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
@@ -235,6 +239,99 @@ it('watches a hole nobody has jumped yet, then follows it onto its new pipe', fu
 
     expect($camera->refresh()->map_connection_id)->toBe($pipe->id)
         ->and(MapCameraEvent::query()->sole()->map_connection_id)->toBe($pipe->id);
+});
+
+it('keeps watching a hole when somebody jumps it for the first time', function () {
+    Event::fake([CameraActivityEvent::class, CamerasChangedEvent::class]);
+    $map = Map::factory()->create();
+    $daisy = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000005), 'alias' => 'Daisy']);
+    $hole = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'VXZ-016']);
+    $owner = cameraPilot($map);
+    startCamera($map, $owner, ['kind' => 'watch', 'signature_id' => $hole->id, 'detect' => true]);
+    expect($hole->refresh()->mass_watched_at)->not->toBeNull();
+
+    app(StoreTrackingAction::class)->handle(TrackingData::from([
+        'from_map_solarsystem_id' => $daisy->id,
+        'to_solarsystem_id' => makeSolarsystem(31000006),
+        'signature_id' => $hole->id,
+    ]));
+
+    $pipe = MapConnection::query()->where('map_id', $map->id)->sole();
+    expect(MapCamera::query()->sole()->map_connection_id)->toBe($pipe->id)
+        ->and($pipe->mass_watched_at)->not->toBeNull();
+});
+
+/** A camera on a pipe, and a way to log one of our jumps through it. */
+function watchedPipe(): array
+{
+    $map = Map::factory()->create();
+    $daisy = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000005), 'alias' => 'Daisy']);
+    $alpha = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000006), 'alias' => 'A']);
+    $pipe = MapConnection::factory()->create(['map_id' => $map->id, 'from_map_solarsystem_id' => $daisy->id, 'to_map_solarsystem_id' => $alpha->id]);
+    $owner = cameraPilot($map);
+    startCamera($map, $owner, ['map_connection_id' => $pipe->id]);
+    $jump = function () use ($map, $pipe, $owner): MapConnectionJump {
+        $jump = MapConnectionJump::query()->create([
+            'map_id' => $map->id, 'map_connection_id' => $pipe->id, 'character_id' => $owner->characters()->value('id'),
+            'from_solarsystem_id' => 31000005, 'to_solarsystem_id' => 31000006, 'mass' => 1_000_000,
+        ]);
+        CameraPilots::jumped($jump);
+
+        return $jump;
+    };
+    $saw = fn (array $extra = []) => postJson(route('map-cameras.events.store', MapCamera::query()->sole()), ['kind' => 'activation'] + $extra)->assertCreated()->json('id');
+
+    return [$jump, $saw];
+}
+
+it('counts one of our jumps for one activation, so someone right behind us still shows', function () {
+    Event::fake([CameraActivityEvent::class, CamerasChangedEvent::class]);
+    [$jump, $saw] = watchedPipe();
+
+    $jump();
+    $ours = $saw();
+    $theirs = $saw();
+
+    expect(MapCameraEvent::query()->find($ours)->side)->toBe('friendly')
+        ->and(MapCameraEvent::query()->find($theirs)->state)->toBe('new');
+    Event::assertDispatchedTimes(CameraActivityEvent::class, 1);
+});
+
+it('takes activations back when our jumps, logged later, explain all of them', function () {
+    Event::fake([CameraActivityEvent::class, CamerasChangedEvent::class]);
+    [$jump, $saw] = watchedPipe();
+
+    $saw();
+    $saw();
+    $jump();
+    // One jump for two activations: one of them wasn't us, and there's no telling which.
+    expect(MapCameraEvent::query()->where('state', 'new')->count())->toBe(2);
+
+    $jump();
+    expect(MapCameraEvent::query()->where('side', 'friendly')->whereNotNull('map_connection_jump_id')->count())->toBe(2);
+});
+
+it('takes the app\'s word that a jump was ours, and its jump is used up by it', function () {
+    Event::fake([CameraActivityEvent::class, CamerasChangedEvent::class]);
+    [$jump, $saw] = watchedPipe();
+
+    $ours = $saw(['ours' => true]);
+    Event::assertNotDispatched(CameraActivityEvent::class);
+    $theirs = $saw();
+    $jump();
+
+    expect(MapCameraEvent::query()->find($ours)->map_connection_jump_id)->not->toBeNull()
+        ->and(MapCameraEvent::query()->find($theirs)->state)->toBe('new');
+});
+
+it('says a hole got smaller even when the jump that did it was ours', function () {
+    Event::fake([CameraActivityEvent::class, CamerasChangedEvent::class]);
+    [$jump, $saw] = watchedPipe();
+
+    $jump();
+    $saw(['kind' => 'shrunk']);
+
+    Event::assertDispatched(CameraActivityEvent::class, fn (CameraActivityEvent $sent): bool => $sent->kind === 'shrunk');
 });
 
 it('refuses a hole from another map', function () {

@@ -1,5 +1,5 @@
 import MapCameraController from '@/actions/App/Http/Controllers/MapCameraController';
-import { activityByConnection, activityBySignature, addActivation, liveActivations, type TActivation, type TCameraActivityKind, type TPipeActivity } from '@/lib/cameras/activations';
+import { activityByConnection, activityBySignature, addActivation, liveActivations, withoutSettled, type TActivation, type TCameraActivityKind, type TPipeActivity } from '@/lib/cameras/activations';
 import { computed, ref, shallowRef } from 'vue';
 
 /**
@@ -118,6 +118,7 @@ export async function refreshCameras(): Promise<void> {
     // Activations from before this page opened (or missed while offline) still get their minute.
     let list = activations.value;
     for (const event of body.events) list = addActivation(list, fromEvent(event), Date.now());
+    list = withoutSettled(list, body.events);
     activations.value = list;
     if (liveActivations(list, Date.now()).length) tick();
 }

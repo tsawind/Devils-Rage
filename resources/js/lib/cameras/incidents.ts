@@ -14,7 +14,7 @@ export function groupIncidents<T extends TIncidentEvent>(events: readonly T[]): 
         const group = groups.get(headId) ?? { head: byId.get(headId) ?? event, events: [], kinds: {} };
         group.events.push(event);
         // Rows carry a count ("+2"): strength is 25 a row.
-        const amount = event.kind === 'activation' ? 1 : Math.max(1, Math.round(event.strength / 25));
+        const amount = event.kind === 'activation' || event.kind === 'shrunk' ? 1 : Math.max(1, Math.round(event.strength / 25));
         group.kinds[event.kind] = (group.kinds[event.kind] ?? 0) + amount;
         groups.set(headId, group);
     }
@@ -29,8 +29,9 @@ const WORDS: Record<string, [string, string]> = {
     scan_gone: ['－ scan result', '－ scan results'],
     local_in: ['＋ in local', '＋ in local'],
     local_out: ['－ left local', '－ left local'],
+    shrunk: ['◔ hole got smaller', '◔ hole got smaller'],
 };
-const ORDER = ['activation', 'local_in', 'appeared', 'vanished', 'scan_new', 'scan_gone', 'local_out'];
+const ORDER = ['activation', 'shrunk', 'local_in', 'appeared', 'vanished', 'scan_new', 'scan_gone', 'local_out'];
 
 /** "⚡ Activation · ＋2 ships · －1 ship" */
 export function incidentSummary(kinds: Record<string, number>): string {
@@ -38,6 +39,7 @@ export function incidentSummary(kinds: Record<string, number>): string {
         .map((kind) => {
             const count = kinds[kind];
             const [one, many] = WORDS[kind] ?? [kind, kind];
+            if (kind === 'shrunk') return one;
             if (kind === 'activation') return count > 1 ? `${many} ×${count}` : one;
             const [sign, ...rest] = (count > 1 ? many : one).split(' ');
             return `${sign}${count > 1 ? count : ''} ${rest.join(' ')}`.replace(/^([＋－])1 /, '$1 ');

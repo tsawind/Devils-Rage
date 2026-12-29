@@ -143,6 +143,7 @@ final readonly class RecordMapConnectionJumpAction
             }
 
             $jump->update(['map_connection_id' => $connection->id]);
+            \App\Support\CameraPilots::jumped($jump);
         }
 
         // Patch 37: a jump proves a remembered (faded) pipe is real.

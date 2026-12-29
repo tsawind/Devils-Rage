@@ -29,6 +29,8 @@ export const DETECT = {
     warmupFrames: 24,
     /** After a hit, quiet for this long. */
     cooldownMs: 4000,
+    /** After a window opened or closed over the hole (it fades in and out), quiet for this long. */
+    windowMs: 1000,
     /** Overview rows: a pixel row is part of text when this share of it differs from its neighbour… */
     rowBusyShare: 0.06,
     /** …by this much grey. */
@@ -112,8 +114,84 @@ export class SpikeWatch {
         return 0;
     }
 
+    /** Nothing counts until then. */
+    hush(until: number): void {
+        this.quietUntil = until;
+    }
+
     get usual(): { mean: number; spread: number } {
         return { mean: this.mean, spread: Math.sqrt(this.variance) };
+    }
+}
+
+/** How much of a picture is one plain colour (neighbours alike): a window of EVE's, not space. */
+export function flatShare(grey: ArrayLike<number>, width: number): number {
+    let [flat, all] = [0, 0];
+    for (let at = 1; at < grey.length; at++) {
+        if (at % width === 0) continue;
+        all++;
+        if (Math.abs(grey[at] - grey[at - 1]) <= 1) flat++;
+    }
+    return all ? flat / all : 0;
+}
+
+/**
+ * 29 Dec: a jump, not just a big change. From Tsa's recordings: a hole that activates flares up
+ * (everything brighter, nothing darker) and fades over two seconds; "Join Fleet?" opening over
+ * the hole makes the box dark and plain, and closing it makes it bright again. So only a
+ * brightening counts, and not the one that brings back what a window covered.
+ * The app has the same rules (nativewatch.rs, JumpWatch), and also looks for the flare's orange.
+ */
+export class JumpWatch {
+    private before: Uint8Array | null = null;
+    /**
+     * What was there before a window came over it. `looks`: until it's sure (plain enough), how
+     * many it still has; after that, how many until it's forgotten once the hole is back.
+     */
+    private behind: { grey: Uint8Array; flat: number; looks: number; sure: boolean } | null = null;
+
+    constructor(
+        readonly spike: SpikeWatch,
+        private readonly width: number,
+    ) {}
+
+    /** How strong the jump is (1–100), or 0 for none. */
+    push(grey: Uint8Array, now: number): number {
+        const before = this.before;
+        this.before = grey;
+        if (!before || before.length !== grey.length) return 0;
+        const strength = this.spike.push(frameChange(grey, before), now);
+        const uncovering = this.look(grey, before);
+        if (!strength) return 0;
+        if (uncovering) {
+            this.spike.hush(now + DETECT.windowMs);
+            return 0;
+        }
+        let [rise, drop] = [0, 0];
+        for (let at = 0; at < grey.length; at++) {
+            if (grey[at] > before[at]) rise += grey[at] - before[at];
+            else drop += before[at] - grey[at];
+        }
+        if (rise >= 3 * drop) return strength;
+        if (!this.behind && drop >= 3 * rise) this.behind = { grey: before, flat: flatShare(before, this.width), looks: 8, sure: false };
+        this.spike.hush(now + DETECT.windowMs);
+        return 0;
+    }
+
+    /** Follows a window over the hole; true while it's going away. */
+    private look(grey: Uint8Array, before: Uint8Array): boolean {
+        const behind = this.behind;
+        if (!behind) return false;
+        if (!behind.sure) {
+            behind.sure = flatShare(grey, this.width) >= behind.flat + 0.2;
+            if (behind.sure) behind.looks = 16;
+            else if (--behind.looks <= 0) this.behind = null;
+            return false;
+        }
+        const [now, was] = [frameChange(grey, behind.grey), frameChange(before, behind.grey)];
+        if (flatShare(grey, this.width) >= behind.flat + 0.1) behind.looks = 16;
+        else if (--behind.looks <= 0) this.behind = null;
+        return now < was * 0.9;
     }
 }
 

@@ -65,7 +65,7 @@ type TEventFilter = 'all' | 'activation' | 'ships' | 'scan' | 'local';
 const eventFilter = ref<TEventFilter>('all');
 const FILTER_KINDS: Record<TEventFilter, string[] | null> = {
     all: null,
-    activation: ['activation'],
+    activation: ['activation', 'shrunk'],
     ships: ['appeared', 'vanished'],
     scan: ['scan_new', 'scan_gone'],
     local: ['local_in', 'local_out'],
@@ -77,7 +77,7 @@ const waiting = computed(() => listed.value.filter((event) => event.state === 'n
 // Patch 62p: one row per incident (what one client's triggers saw within a minute).
 const incidentRows = computed(() => groupIncidents(listed.value));
 const opened = ref<Record<number, boolean>>({});
-const showsPicture = (event: TCameraEvent): boolean => event.kind === 'activation' || event.kind === 'local_in' || Boolean(event.still_url) || Boolean(opened.value[event.id]);
+const showsPicture = (event: TCameraEvent): boolean => event.kind === 'activation' || event.kind === 'shrunk' || event.kind === 'local_in' || Boolean(event.still_url) || Boolean(opened.value[event.id]);
 const dismissing = ref(false);
 async function dismissShown(): Promise<void> {
     dismissing.value = true;
@@ -94,6 +94,7 @@ const KIND_TEXT: Record<string, string> = {
     scan_gone: '－ Scan result(s) gone',
     local_in: '＋ Pilot(s) in local',
     local_out: '－ Pilot(s) left local',
+    shrunk: '◔ The hole got smaller',
 };
 const SHIP_CLASSES = ['frigate', 'destroyer', 'cruiser', 'battlecruiser', 'battleship', 'industrial', 'capital'];
 

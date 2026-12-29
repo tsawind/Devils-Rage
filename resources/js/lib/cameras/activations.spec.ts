@@ -1,4 +1,4 @@
-import { activityByConnection, activityBySignature, activityLabel, addActivation, HOLD_CLOAK_SECONDS, liveActivations, secondsLeft, type TActivation } from '@/lib/cameras/activations';
+import { activityByConnection, activityBySignature, activityLabel, addActivation, HOLD_CLOAK_SECONDS, liveActivations, secondsLeft, withoutSettled, type TActivation } from '@/lib/cameras/activations';
 import { describe, expect, it } from 'vitest';
 
 const now = Date.parse('2026-10-28T20:00:00Z');
@@ -50,5 +50,16 @@ describe('hole activations on the map', () => {
         const one = at(2);
         expect(addActivation([one], one, now)).toHaveLength(1);
         expect(activityByConnection([at(2, { connectionId: null })], now).size).toBe(0);
+    });
+
+    it('takes off what turned out to be ours, or nothing', () => {
+        const list = [at(1, { eventId: 1 }), at(2, { eventId: 2 }), at(3, { eventId: 3 }), at(4, { eventId: 4 })];
+        const events = [
+            { id: 1, state: 'new', side: null },
+            { id: 2, state: 'confirmed', side: 'friendly' },
+            { id: 3, state: 'dismissed', side: null },
+            { id: 4, state: 'confirmed', side: 'hostile' },
+        ];
+        expect(withoutSettled(list, events).map((item) => item.eventId)).toEqual([1, 4]);
     });
 });
