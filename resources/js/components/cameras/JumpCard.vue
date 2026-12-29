@@ -130,7 +130,7 @@ async function dismiss(): Promise<void> {
 
                 <div v-for="visitor in suspects" :key="visitor.id" class="flex flex-col gap-1 rounded border border-neutral-700 bg-neutral-900 p-2">
                     <div>
-                        {{ suspects.length > 1 ? 'Could be' : 'Probably' }} <b>{{ visitor.pilot ?? visitor.type }}</b
+                        <span v-if="suspects.length > 1">Could be </span><b>{{ visitor.pilot ?? visitor.type }}</b
                         ><span class="text-neutral-400"> · {{ visitor.pilot ? `${visitor.type} ` : '' }}{{ visitor.ship ? `“${visitor.ship}”` : '' }}</span>
                     </div>
                     <div class="text-neutral-300">{{ verdictOf(visitor).headline }}</div>
@@ -146,7 +146,7 @@ async function dismiss(): Promise<void> {
                 <div v-if="event.state === 'confirmed'" class="text-emerald-400">✓ {{ event.side === 'friendly' ? 'One of ours' : 'Logged' }}</div>
                 <template v-else-if="canEdit && event.state === 'new'">
                     <div v-if="connection" class="flex flex-wrap items-center gap-1">
-                        <span class="text-neutral-400">{{ suspects.length ? 'Or something else:' : 'Log it as:' }}</span>
+                        <span class="text-neutral-400">{{ suspects.length ? 'Or:' : 'Log it as:' }}</span>
                         <button
                             v-for="shipClass in FLEET_RULES.watchClasses"
                             :key="shipClass.key"
