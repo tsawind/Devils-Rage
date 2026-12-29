@@ -7,7 +7,9 @@ use App\Actions\MapSolarsystem\DeleteMapSolarsystemAction;
 use App\Actions\MapSolarsystem\HideMapSolarsystemsAction;
 use App\Actions\MapSolarsystem\HideOldChainsAction;
 use App\Actions\MapSolarsystem\StoreMapSolarsystemAction;
+use App\Actions\Tracking\StoreTrackingAction;
 use App\Console\Commands\Signatures\DeleteOldSignaturesCommand;
+use App\Data\TrackingData;
 use App\Models\Map;
 use App\Models\MapConnection;
 use App\Models\MapSolarsystem;
@@ -248,6 +250,46 @@ it('patch 37: a reconnect brings the whole old chain back, moved along, its pipe
     $pipe->update(['mass_status' => $current === 'reduced' ? 'critical' : 'reduced']);
 
     expect($pipe->fresh()->from_memory)->toBeFalse();
+});
+
+it('leaves yesterday\'s holes behind and takes the name of the hole you jumped', function () {
+    ['map' => $map, 'daisy' => $daisy, 'alpha' => $alpha, 'a1' => $a1, 'alpha_a1' => $alpha_a1] = chainMap();
+    $alpha_a1->forceFill(['created_at' => now()->subHours(25), 'lifetime' => 'healthy', 'wormhole_id' => null])->save();
+    app(HideMapSolarsystemsAction::class)->handle($map, [$alpha->id, $a1->id], broadcast: false);
+    $hole = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'MEZ-100', 'alias' => 'D', 'map_connection_id' => null]);
+
+    app(StoreTrackingAction::class)->handle(TrackingData::from([
+        'from_map_solarsystem_id' => $daisy->id,
+        'to_solarsystem_id' => $alpha->solarsystem_id,
+        'signature_id' => $hole->id,
+        'alias' => 'D',
+    ]));
+
+    expect(MapSolarsystem::query()->find($alpha->id)->alias)->toBe('D')
+        ->and(MapSolarsystem::query()->find($a1->id))->toBeNull()
+        ->and(MapConnection::query()->where('map_id', $map->id)->count())->toBe(1);
+});
+
+it('doesn\'t bring back a hole marked EOL more than 4 hours ago', function () {
+    ['map' => $map, 'alpha' => $alpha, 'a1' => $a1, 'alpha_a1' => $alpha_a1] = chainMap();
+    $alpha_a1->forceFill(['created_at' => now()->subHours(8), 'lifetime' => 'eol'])->save();
+    app(HideMapSolarsystemsAction::class)->handle($map, [$alpha->id, $a1->id], broadcast: false);
+    $hidden = MapSolarsystem::withHidden()->find($alpha->id);
+
+    expect(ChainMemory::openLinks($hidden))->toHaveCount(1);
+    $this->travel(5)->hours();
+    expect(ChainMemory::openLinks($hidden))->toBe([]);
+});
+
+it('keeps the stamp on a name that reads as part of today\'s other chain', function () {
+    ['map' => $map, 'alpha' => $alpha, 'a1' => $a1] = chainMap();
+    app(HideMapSolarsystemsAction::class)->handle($map, [$alpha->id, $a1->id], broadcast: false);
+    MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000008, -1.0, 'wormhole'), 'alias' => 'A', 'pinned' => false, 'created_at' => '2026-10-08 09:15:00']);
+
+    $back = MapSolarsystem::withHidden()->find($a1->id);
+    ChainMemory::unhide($back);
+
+    expect($back->alias)->toBe('A1~1958');
 });
 
 it('patch 37: a pipe to a system that stayed on the map is not remembered', function () {

@@ -9,6 +9,7 @@ use App\Models\Map;
 use App\Models\MapConnection;
 use App\Models\MapSolarsystem;
 use App\Models\Signature;
+use App\Models\Wormhole;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -137,6 +138,24 @@ final class ChainMemory
     }
 
     /**
+     * 29 Dec: whether a name reads as part of a chain that is another one by now: "B16" from
+     * yesterday's Bravo, with today's Bravo on the map. It keeps its stamp then ("B16~1635").
+     */
+    private static function isOthersChain(MapSolarsystem $system, string $plain, string $stamp): bool
+    {
+        $name = mb_strtoupper($plain);
+
+        return MapSolarsystem::query()
+            ->where('map_id', $system->map_id)
+            ->whereKeyNot($system->id)
+            ->whereNotNull('alias')
+            ->get()
+            ->contains(fn (MapSolarsystem $other): bool => ! self::isStamped($other->alias)
+                && NewStaticAction::isInChain($name, mb_strtoupper(mb_trim((string) $other->alias)))
+                && self::stampOf($other) !== $stamp);
+    }
+
+    /**
      * Bring a hidden system back onto the map, as it was: within 27 h it keeps
      * its name (the stamp drops when the plain name is still free); later it
      * comes back with no name and gets a fresh one.
@@ -156,7 +175,9 @@ final class ChainMemory
         $stamp = self::isStamped($system->alias) ? explode(self::STAMP, (string) $system->alias, 2)[1] : null;
         $plain = self::plainAlias($alias);
 
-        if ($kept_name && $stamp !== null && $plain !== null && self::isNameFree($system->map_id, $plain, $system->id)) {
+        if ($kept_name && $stamp !== null && $plain !== null
+            && self::isNameFree($system->map_id, $plain, $system->id)
+            && ! self::isOthersChain($system, $plain, $stamp)) {
             $alias = $plain;
             self::unstampSignatures($system, $stamp);
         }
@@ -261,6 +282,50 @@ final class ChainMemory
         return $memory;
     }
 
+    /** A hole of a type nobody knows: most live 16 or 24 hours. */
+    private const int UNKNOWN_LIFE_HOURS = 24;
+
+    /** What EVE says is left at the most when a hole is marked EOL / critical. */
+    private const int EOL_LEFT_HOURS = 4;
+
+    private const int CRITICAL_LEFT_HOURS = 1;
+
+    /**
+     * 29 Dec (Tsa jumped Delta and got yesterday's "B16" with five dead holes): the remembered
+     * pipes that can still be open, by the hole type's life and by when they were marked EOL.
+     *
+     * @return list<array{peer: int, outgoing: bool, attributes: array<string, mixed>, signature_ids: list<int>}>
+     */
+    public static function openLinks(MapSolarsystem $system): array
+    {
+        return array_values(array_filter($system->memory_links ?? [], self::canStillBeOpen(...)));
+    }
+
+    /**
+     * @param  array{peer: int, outgoing: bool, attributes: array<string, mixed>, signature_ids: list<int>}  $link
+     */
+    private static function canStillBeOpen(array $link): bool
+    {
+        $now = CarbonImmutable::now();
+        $at = fn (string $column): ?CarbonImmutable => filled($link['attributes'][$column] ?? null) ? CarbonImmutable::parse((string) $link['attributes'][$column]) : null;
+
+        if ($at('critical_since')?->addHours(self::CRITICAL_LEFT_HOURS)->lessThan($now) || $at('eol_since')?->addHours(self::EOL_LEFT_HOURS)->lessThan($now)) {
+            return false;
+        }
+
+        $created = $at('created_at');
+        if (! $created instanceof CarbonImmutable) {
+            return true;
+        }
+
+        $wormhole_ids = Signature::query()->whereIn('id', $link['signature_ids'])->whereNotNull('wormhole_id')->pluck('wormhole_id')
+            ->push($link['attributes']['wormhole_id'] ?? null)
+            ->filter();
+        $seconds = (int) Wormhole::query()->whereKey($wormhole_ids->all())->max('maximum_lifetime');
+
+        return $created->addSeconds($seconds > 0 ? $seconds : self::UNKNOWN_LIFE_HOURS * 3600)->greaterThan($now);
+    }
+
     /**
      * Patch 37: a cleared system came back (someone reconnected to it). The
      * rest of its old chain, still hidden and remembered, comes back with it,
@@ -280,7 +345,7 @@ final class ChainMemory
         while ($queue !== []) {
             $system = array_shift($queue);
 
-            foreach ($system->memory_links ?? [] as $link) {
+            foreach (self::openLinks($system) as $link) {
                 $peer = MapSolarsystem::withHidden()
                     ->where('map_id', $system->map_id)
                     ->whereKey($link['peer'])

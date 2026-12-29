@@ -105,7 +105,8 @@ final readonly class StoreTrackingAction
             $was_hidden = $hidden_row instanceof MapSolarsystem;
             // Patch 37: a cleared system with no remembered chain beyond it is just a system again:
             // reached through a named hole it takes that hole's name, not its old one ("Alpha~1917").
-            $old_chain = $was_hidden && $hidden_row->memory_links !== null && $hidden_row->memory_links !== [];
+            // 29 Dec: holes that must have closed by now don't count.
+            $old_chain = $was_hidden && ChainMemory::openLinks($hidden_row) !== [];
             // Its holes' stamped names, noted before coming back (unhiding takes the stamps off).
             $stamped_signature_ids = $was_hidden && ! $old_chain
                 ? Signature::query()->where('map_solarsystem_id', $hidden_row->id)->where('alias', 'like', '%'.ChainMemory::STAMP.'%')->pluck('id')->map(fn (mixed $id): int => (int) $id)->all()
