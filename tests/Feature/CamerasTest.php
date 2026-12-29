@@ -279,7 +279,7 @@ function watchedPipe(): array
 
         return $jump;
     };
-    $saw = fn (array $extra = []) => postJson(route('map-cameras.events.store', MapCamera::query()->sole()), ['kind' => 'activation'] + $extra)->assertCreated()->json('id');
+    $saw = fn (array $extra = []) => postJson(route('map-cameras.events.store', MapCamera::query()->sole()), $extra + ['kind' => 'activation'])->assertCreated()->json('id');
 
     return [$jump, $saw];
 }

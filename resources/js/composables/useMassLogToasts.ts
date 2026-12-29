@@ -20,17 +20,18 @@ function pipeName(store: MapStore, connection: TMapConnection): string {
  */
 export function useHoleShrunkToasts(store: MapStore): void {
     const { activations } = useCameras();
-    const told = new Set<number>();
+    // Two cameras on one hole say it once.
+    const told = new Map<string, number>();
     watch(activations, (list) => {
         for (const item of list) {
-            if (item.kind !== 'shrunk' || told.has(item.eventId) || Date.now() - item.at > 60_000) continue;
-            told.add(item.eventId);
+            if (item.kind !== 'shrunk' || Date.now() - item.at > 60_000) continue;
+            const hole = `${item.connectionId ?? ''}:${item.signatureId ?? ''}`;
+            if (Math.abs(item.at - (told.get(hole) ?? 0)) < 60_000) continue;
+            told.set(hole, item.at);
             const connection = item.connectionId === null ? undefined : store.connections.get(item.connectionId);
             const status = String(connection?.mass_status ?? 'fresh');
             const known = status === 'reduced' || status === 'critical';
             toast.warning(`◔ ${connection ? pipeName(store, connection) : 'A watched hole'} got smaller`, {
-                // Two cameras on one hole say it once.
-                id: `shrunk-${item.connectionId ?? item.signatureId ?? item.eventId}`,
                 description: known ? `Seen by ${item.cameraName}. It was marked ${status} already.` : `Seen by ${item.cameraName}, right after a jump: it looks reduced.`,
                 action: connection && !known ? { label: 'Mark reduced', onClick: () => updateMapConnection(connection, { mass_status: 'reduced' }) } : undefined,
                 duration: 20_000,
