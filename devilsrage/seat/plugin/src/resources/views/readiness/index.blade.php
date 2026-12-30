@@ -7,8 +7,9 @@
   $isk = fn (float $value): string => abs($value) >= 1e9 ? number_format($value / 1e9, 2).'b' : number_format($value / 1e6, 0).'m';
   $sp = fn (int $points): string => $points >= 1e6 ? number_format($points / 1e6, 2).'M' : number_format($points / 1e3, 0).'k';
   $formLines = [];
-  foreach ($lines as $fitId => $count) { $formLines[] = [$fitId, $count]; }
-  while (count($formLines) < max(6, count($lines) + 1)) { $formLines[] = [0, null]; }
+  foreach ($lines as $fitId => $count) { $formLines[] = [$fitId, $count, null]; }
+  foreach ($start as $hull => $count) { $formLines[] = [0, $count, $hull]; }
+  while (count($formLines) < max(6, count($lines) + 1)) { $formLines[] = [0, null, null]; }
 @endphp
 
 @section('full')
@@ -21,16 +22,16 @@
         <div class="card-tools small text-muted pt-1">Corp fits. One character per account, picked so the whole fleet has the least left to train.</div>
       </div>
       <div class="card-body">
-        @if($guessed)
-          <p class="small text-muted mb-2">Started with 10 Vargurs, 1 Claymore, 1 Broadsword and 1 Bifrost, using the first corp fit found for each. Pick the right fits, then Save.</p>
+        @if($start !== [])
+          <p class="small text-muted mb-2">Pick the exact corp fit for each ship, press Show, then Save as my fleet. Nothing is filled in for you.</p>
         @endif
         <div class="d-flex flex-wrap" style="gap: .5rem 1.25rem;">
-          @foreach($formLines as $index => [$fitId, $count])
+          @foreach($formLines as $index => [$fitId, $count, $hull])
             <div class="form-inline" style="gap: .35rem;">
               <input type="number" name="count[{{ $index }}]" value="{{ $count }}" min="0" max="40" class="form-control form-control-sm" style="width: 4.5rem;" aria-label="How many">
               <select name="fit[{{ $index }}]" class="form-control form-control-sm" style="max-width: 17rem;" aria-label="Fit">
-                <option value="">Add a ship…</option>
-                @foreach($fits as $fit)
+                <option value="">{{ $hull === null ? 'Add a ship…' : $hull.': pick the fit…' }}</option>
+                @foreach($hull === null ? $fits : $fits->sortBy(fn ($fit): int => ($fit->ship->typeName ?? '') === $hull ? 0 : 1) as $fit)
                   <option value="{{ $fit->fitting_id }}" @selected((int) $fit->fitting_id === (int) $fitId)>{{ $fit->ship->typeName ?? '?' }} · {{ $fit->name }}</option>
                 @endforeach
               </select>
@@ -86,9 +87,10 @@
                 @endif
                 <td class="small" style="white-space: nowrap;">
                   @if($row['ship'] === null)<span class="text-danger">no {{ $row['hull'] }}</span>
-                  @elseif($row['ship'] >= 90)<span class="text-success">fitted</span>
-                  @elseif($row['ship'] > 0){{ $row['ship'] }}% of the fit
-                  @else hull only @endif
+                  @elseif($row['ship']['percent'] >= 100)<span class="text-success">fitted</span>
+                  @elseif($row['ship']['percent'] > 0){{ $row['ship']['percent'] }}% of the fit
+                  @else another fit, or empty @endif
+                  @if(($row['ship']['name'] ?? '') !== '')<span class="text-muted">{{ $row['ship']['name'] }}</span>@endif
                 </td>
                 <td class="small">{{ $row['implants'] > 0 ? $row['implants'] : '' }}@if($row['implants'] === 0)<span class="text-danger">none</span>@endif</td>
                 <td class="small">

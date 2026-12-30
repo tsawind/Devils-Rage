@@ -34,7 +34,7 @@ use Seat\Web\Models\User;
  */
 class FleetReadyController extends Controller
 {
-    /** What a new page starts with (Tsa's second group, 29 Dec): hull => how many. */
+    /** What a new page offers (Tsa's second group, 29 Dec): hull => how many. You pick the fits. */
     private const START = ['Vargur' => 10, 'Claymore' => 1, 'Broadsword' => 1, 'Bifrost' => 1];
 
     private const MAX_SHIPS = 40;
@@ -49,7 +49,7 @@ class FleetReadyController extends Controller
         $userIds = $chosen === [] ? [(int) $me->id] : $chosen;
 
         $fits = Fitting::query()->with('ship')->orderBy('name')->get();
-        [$lines, $guessed] = $this->lines($request, $me, $fits);
+        $lines = $this->lines($request, $me);
 
         // Every account, and each character that isn't in one, stands for one pilot at a time.
         $accounts = Account::query()->whereIn('user_id', $userIds)->with('characters')->ordered()->get();
@@ -141,7 +141,7 @@ class FleetReadyController extends Controller
         return view('devilsrage::readiness.index', [
             'fits' => $fits,
             'lines' => $lines,
-            'guessed' => $guessed,
+            'start' => $lines === [] ? self::START : [],
             'rows' => $rows,
             'skillNames' => $skillNames,
             'injectorPrice' => $injector,
@@ -199,43 +199,32 @@ class FleetReadyController extends Controller
     }
 
     /**
-     * The fleet asked for: from the form, else the saved one, else Tsa's second group with the
-     * first corp fit of each hull.
+     * The fleet asked for: from the form, else the saved one. Never a fit you didn't pick.
      *
-     * @return array{0: array<int, int>, 1: bool} fit id => how many, and whether the fits were guessed
+     * @return array<int, int> fit id => how many
      */
-    private function lines(Request $request, User $me, Collection $fits): array
+    private function lines(Request $request, User $me): array
     {
         if ($request->has('fit')) {
-            return [$this->read((array) $request->query('fit'), (array) $request->query('count')), false];
+            return $this->read((array) $request->query('fit'), (array) $request->query('count'));
         }
         $saved = json_decode((string) Setting::read($this->key($me), '[]'), true);
-        if (is_array($saved) && $saved !== []) {
-            return [array_filter(array_map('intval', $saved), fn (int $count): bool => $count > 0), false];
-        }
-        $lines = [];
-        foreach (self::START as $hull => $count) {
-            $fit = $fits->first(fn (Fitting $fit): bool => ($fit->ship->typeName ?? null) === $hull);
-            if ($fit !== null) {
-                $lines[(int) $fit->fitting_id] = $count;
-            }
-        }
 
-        return [$lines, true];
+        return is_array($saved) ? array_filter(array_map('intval', $saved), fn (int $count): bool => $count > 0) : [];
     }
 
     /**
-     * Each character's best ship for a fit: how much of the fit is on it.
+     * Each character's own ship that's closest to a fit: its name, and how much of the fit is on it.
      *
      * @param  list<int>  $characterIds
      * @param  array<string, int>  $hulls  fit key => ship type
      * @param  array<string, array<int, int>>  $modules  fit key => type => how many
-     * @return array<string, array<int, int>> fit key => character => percent
+     * @return array<string, array<int, array{percent: int, name: string}>> fit key => character => ship
      */
     private function ships(array $characterIds, array $hulls, array $modules): array
     {
         $ships = CharacterAsset::query()->whereIn('character_id', $characterIds)->whereIn('type_id', array_values(array_unique($hulls)))
-            ->get(['item_id', 'character_id', 'type_id', 'is_singleton']);
+            ->get(['item_id', 'character_id', 'type_id', 'is_singleton', 'name']);
         $on = [];
         foreach (DB::table('character_assets')->whereIn('location_id', $ships->pluck('item_id'))->where('location_flag', 'like', '%Slot%')->get(['location_id', 'type_id']) as $row) {
             $on[(int) $row->location_id][(int) $row->type_id] = ($on[(int) $row->location_id][(int) $row->type_id] ?? 0) + 1;
@@ -244,7 +233,9 @@ class FleetReadyController extends Controller
         foreach ($hulls as $key => $hull) {
             foreach ($ships->where('type_id', $hull) as $ship) {
                 $percent = FleetMatch::fitted($modules[$key], $on[(int) $ship->item_id] ?? []);
-                $out[$key][(int) $ship->character_id] = max($out[$key][(int) $ship->character_id] ?? 0, $percent);
+                if ($percent > ($out[$key][(int) $ship->character_id]['percent'] ?? -1)) {
+                    $out[$key][(int) $ship->character_id] = ['percent' => $percent, 'name' => (string) $ship->name];
+                }
             }
         }
 

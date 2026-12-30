@@ -12,10 +12,10 @@ use Throwable;
 
 /**
  * Patch 37: what a ship has fitted, from the assets SeAT keeps (refreshed about hourly).
- * The ship is the one with that item id (EVE says which ship a character sits in), else the
- * only ship of that hull the character owns. Fitted modules are the assets inside it in a
- * slot (LoSlot…, MedSlot…, RigSlot…). Null when SeAT isn't set up, doesn't answer, or the
- * ship can't be told apart.
+ * The ship is the one with that item id (EVE says which ship a character sits in), in that pilot's
+ * own assets, and no other (30 Dec, Tsa: "only add a fit if you know the exact name and fit from
+ * that exact pilot"). Fitted modules are the assets inside it in a slot (LoSlot…, MedSlot…,
+ * RigSlot…). Null when SeAT doesn't have that ship there.
  *
  * 30 Dec (Tsa: "Why doesnt the app know the fittings anymore?"): our own SeAT plugin is asked for
  * the one ship. Going through all of a pilot's assets (15 a page, and it stopped at 30 pages while
@@ -29,8 +29,10 @@ final class SeatFits
 
     /**
      * @return array{higgs: bool, plates: int, plate_mass: float, prop_mass: float, props: list<array{name: string, mass: float}>, entanglers: int, modules: list<array{slot: string, name: string}>}|null
+     *
+     * @throws SeatUnavailableException when SeAT couldn't be asked
      */
-    public function fitFor(int $characterId, int $shipTypeId, ?int $shipItemId): ?array
+    public function fitFor(int $characterId, int $shipTypeId, int $shipItemId): ?array
     {
         if ($this->seat->configured()) {
             try {
@@ -42,24 +44,18 @@ final class SeatFits
             }
         }
         if (! SeatMains::configured()) {
-            return null;
+            throw new SeatUnavailableException('SeAT is not set up.');
         }
 
         $assets = $this->assets($characterId);
         if ($assets === null) {
+            throw new SeatUnavailableException('SeAT did not answer.');
+        }
+        if (($assets[$shipItemId]['type_id'] ?? null) !== $shipTypeId) {
             return null;
         }
 
-        $itemId = $shipItemId;
-        if ($itemId === null || ! array_key_exists($itemId, $assets)) {
-            $ships = array_filter($assets, fn (array $asset): bool => $asset['type_id'] === $shipTypeId);
-            if (count($ships) !== 1) {
-                return null;
-            }
-            $itemId = (int) array_key_first($ships);
-        }
-
-        $fitted = array_filter($assets, fn (array $asset): bool => $asset['location_id'] === $itemId
+        $fitted = array_filter($assets, fn (array $asset): bool => $asset['location_id'] === $shipItemId
             && preg_match('/^(LoSlot|MedSlot|HiSlot|RigSlot)\d+$/', $asset['flag']) === 1);
 
         return $this->read(array_values($fitted));

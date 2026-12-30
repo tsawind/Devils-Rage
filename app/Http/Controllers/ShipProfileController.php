@@ -11,6 +11,7 @@ use App\Models\Map;
 use App\Models\ShipProfile;
 use App\Models\Type;
 use App\Services\Seat\SeatFits;
+use App\Services\Seat\SeatUnavailableException;
 use App\Support\Actor;
 use App\Support\PilotJumpSkills;
 use App\Support\ShipMass;
@@ -124,7 +125,7 @@ final class ShipProfileController extends Controller
             }
 
             // Patch 53: read again for another ship of the same type (a new hull after a loss).
-            $readKey = sprintf('ship-profile-read:v4:%d:%d:%s', $characterId, $shipTypeId, $flying ?? '-');
+            $readKey = sprintf('ship-profile-read:v5:%d:%d:%s', $characterId, $shipTypeId, $flying ?? '-');
             if (Cache::has($readKey)) {
                 continue;
             }
@@ -139,12 +140,17 @@ final class ShipProfileController extends Controller
     private function readFit(int $characterId, int $shipTypeId, ?int $flying, ?ShipProfile $existing, SeatFits $seatFits, Esi $esi, PilotJumpSkills $pilotJumpSkills): bool
     {
         $itemId = $this->shipItemId($characterId, $shipTypeId, $esi) ?? $flying;
-        $fit = $seatFits->fitFor($characterId, $shipTypeId, $itemId);
-        if ($fit === null) {
+        $fit = null;
+        try {
+            // Without knowing which ship it is, there's no fit to show.
+            $fit = $itemId === null ? null : $seatFits->fitFor($characterId, $shipTypeId, $itemId);
+        } catch (SeatUnavailableException) {
             // The fit read from this very ship earlier still counts.
-            if ($existing instanceof ShipProfile && $existing->source === 'seat' && $itemId !== null && $existing->ship_item_id === $itemId) {
+            if ($existing instanceof ShipProfile && $existing->source === 'seat' && $existing->ship_item_id === $itemId) {
                 return false;
             }
+        }
+        if ($fit === null) {
             $masses = ShipMass::bareHull($shipTypeId);
             ShipProfile::query()->updateOrCreate(
                 ['character_id' => $characterId, 'ship_type_id' => $shipTypeId],
@@ -207,10 +213,22 @@ final class ShipProfileController extends Controller
      */
     private function profiles(array $characterIds): array
     {
+        $flying = CharacterStatus::query()->whereIn('character_id', $characterIds)->get(['character_id', 'ship_type_id', 'ship_item_id'])->keyBy('character_id');
+
         return ShipProfile::query()
             ->with('shipType:id,name')
             ->whereIn('character_id', $characterIds)
             ->get()
+            // 30 Dec: read from another ship of this type than the one they fly now: not its fit.
+            ->map(function (ShipProfile $profile) use ($flying): ShipProfile {
+                $now = $flying->get($profile->character_id);
+                if ($profile->source !== 'seat' || ! $now instanceof CharacterStatus || $now->ship_type_id !== $profile->ship_type_id || $profile->fitsShip($now->ship_item_id)) {
+                    return $profile;
+                }
+                $masses = ShipMass::bareHull($profile->ship_type_id);
+
+                return $profile->forceFill(['source' => 'hull', 'cold_mass' => $masses['cold'], 'hot_mass' => $masses['hot'], 'higgs' => false, 'plates' => 0, 'plate_mass' => 0, 'entanglers' => 0, 'prop_mass' => 0, 'modules' => null, 'options' => null, 'fitted_at' => null]);
+            })
             ->map(fn (ShipProfile $profile): array => [
                 'character_id' => $profile->character_id,
                 'ship_type_id' => $profile->ship_type_id,

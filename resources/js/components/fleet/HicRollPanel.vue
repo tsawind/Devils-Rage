@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import HicRollView from '@/components/fleet/HicRollView.vue';
 import type { TFleetShip } from '@/composables/useFleet';
-import { addLook, hicRollId, looksAt, rollNow, rollPilots, saveLooks } from '@/composables/useHicRoll';
+import { addLook, hicRollId, looksAt, rollNow, rollPilots, saveLooks, withKnownFits } from '@/composables/useHicRoll';
 import { useJumpingHot } from '@/composables/useJumpingHot';
 import type { TRollTarget } from '@/composables/useRollHole';
 import { profileFor } from '@/composables/useShipProfiles';
-import { hicRoll, type TRollNow } from '@/lib/hicRoll';
+import { hicRoll, type TRollAdvice, type TRollNow } from '@/lib/hicRoll';
 import { updateMapConnection } from '@/map/actions/updateMapConnection';
 import { useIntervalFn, useLocalStorage } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
@@ -27,7 +27,22 @@ const now = computed(() => ({
     ),
     lastDirection: crew.value.lastDirection,
 }));
-const advice = computed(() => hicRoll(crew.value.pilots, now.value));
+const hulls = computed(() => new Map(ships.map((ship) => [ship.character_id, ship.ship_type_id])));
+const crewFits = computed(() => withKnownFits(crew.value.pilots, (id) => (profileFor(id, hulls.value.get(id) ?? 0)?.source ?? 'hull') !== 'hull'));
+const names = (pilots: readonly { name: string }[]): string => pilots.map((pilot) => pilot.name).join(', ');
+const advice = computed((): TRollAdvice => {
+    const { pilots, bringHome } = crewFits.value;
+    if (!bringHome.length) return hicRoll(pilots, now.value);
+    return {
+        step: 'wait',
+        title: `Bring ${names(bringHome)} home first`,
+        detail: "Their fit isn't known, so neither is what they weigh: the next step can't be worked out. Or type in their masses under Ship profiles.",
+        pilots: [],
+        mode: null,
+        closes: null,
+        look: true,
+    };
+});
 
 const notes = computed(() => {
     const list: string[] = [];
@@ -35,12 +50,8 @@ const notes = computed(() => {
         list.push(
             "The log and what was seen don't fit together: a jump is missing from the log, or a mark is wrong. Counting from the hole's type only.",
         );
-    const guessed = ships.filter(
-        (ship) =>
-            (profileFor(ship.character_id, ship.ship_type_id)?.source ?? 'hull') === 'hull' &&
-            crew.value.pilots.some((pilot) => pilot.id === ship.character_id),
-    );
-    if (guessed.length) list.push(`No fit known for ${guessed.map((ship) => ship.name).join(', ')}: their masses are guesses (no Higgs counted).`);
+    if (crewFits.value.stayHome.length)
+        list.push(`Keep ${names(crewFits.value.stayHome)} home: their fit isn't known, so they aren't in the plan. Type in their masses under Ship profiles to use them.`);
     if (crew.value.away.length) list.push(`Not at the hole: ${crew.value.away.join(', ')}.`);
     return list;
 });

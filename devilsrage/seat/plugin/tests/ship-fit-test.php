@@ -7,14 +7,10 @@ use DevilsRage\Seat\Services\ShipFit;
 $fails = 0;
 function check(string $what, bool $ok): void { global $fails; echo ($ok ? "ok   " : "FAIL ") . $what . "\n"; if (!$ok) $fails++; }
 
-$higgs = ['type_id' => 1, 'flag' => 'RigSlot0'];
-$prop = ['type_id' => 2, 'flag' => 'MedSlot0'];
-$propElsewhere = ['type_id' => 2, 'flag' => 'MedSlot3'];
-check('one ship', ShipFit::sameFit([[$higgs, $prop]]) === [$higgs, $prop]);
-check('the same modules in other slots', ShipFit::sameFit([[$higgs, $prop], [$propElsewhere, $higgs]]) !== null);
-check('two different fits: not guessed', ShipFit::sameFit([[$higgs, $prop], [$prop]]) === null);
-check('two of a module is another fit', ShipFit::sameFit([[$prop], [$prop, $propElsewhere]]) === null);
-check('no ship', ShipFit::sameFit([]) === null);
+$rows = [(object) ['type_id' => '1', 'location_flag' => 'RigSlot0'], (object) ['type_id' => 2, 'location_flag' => 'MedSlot3'], (object) ['type_id' => 3, 'location_flag' => 'Cargo'], (object) ['type_id' => 4, 'location_flag' => 'DroneBay']];
+check('only what is in a slot', ShipFit::fitted($rows) === [['type_id' => 1, 'flag' => 'RigSlot0'], ['type_id' => 2, 'flag' => 'MedSlot3']]);
+check('an empty ship', ShipFit::fitted([]) === []);
+check('no ship known: no fit, and nothing is looked up', (new ShipFit)->of(1, 2, null) === null);
 
 echo $fails === 0 ? "\nALL PASSED\n" : "\n$fails FAILED\n";
 exit($fails === 0 ? 0 : 1);
