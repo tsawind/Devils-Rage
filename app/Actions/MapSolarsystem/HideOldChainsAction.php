@@ -15,7 +15,7 @@ use Throwable;
 /**
  * Patch 36: an old chain (one that carries a "~hhmm" stamp, e.g. after a rage
  * roll's "New Alpha?" → Yes) that no longer hangs off the map hides, unless a
- * pilot is still inside it, one of its systems is kept (pinned, home, rally
+ * pilot is still inside it, someone kept it as a side chain, one of its systems is kept (pinned, home, rally
  * point, rage home), or it still has another way out (a k-space system). Then
  * it stays in the side-chain band until the last of those goes; the cleanup
  * command checks again every run.
@@ -36,7 +36,7 @@ final readonly class HideOldChainsAction
         $systems = MapSolarsystem::query()
             ->where('map_id', $map->id)
             ->with('solarsystem:id,type')
-            ->get(['id', 'map_id', 'solarsystem_id', 'alias', 'pinned', 'combat_home']);
+            ->get(['id', 'map_id', 'solarsystem_id', 'alias', 'pinned', 'combat_home', 'kept_as_side_chain']);
 
         if ($systems->isEmpty()) {
             return [];
@@ -91,7 +91,7 @@ final readonly class HideOldChainsAction
     public static function staysVisible(Map $map, Collection $members, array $occupied): bool
     {
         foreach ($members as $system) {
-            if (ChainMemory::isProtected($map, $system)) {
+            if ($system->kept_as_side_chain || ChainMemory::isProtected($map, $system)) {
                 return true;
             }
             if (isset($occupied[$system->solarsystem_id])) {

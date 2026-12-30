@@ -96,6 +96,7 @@ final readonly class HideMapSolarsystemsAction
                     'combat_started_at' => null,
                     'combat_previous_color' => null,
                     'cleanup_return_pending' => false,
+                    'kept_as_side_chain' => false,
                     'memory_links' => $memory[$system->id] ?? null,
                 ])->save();
 

@@ -34,6 +34,7 @@ final readonly class NewStaticAction
         private DeleteSignatureAction $deleteSignatureAction,
         private MapBroadcaster $mapBroadcaster,
         private HideOldChainsAction $hideOldChainsAction,
+        private StampChainAction $stampChainAction,
     ) {}
 
     public static function isInChain(string $alias, string $base): bool
@@ -101,7 +102,7 @@ final readonly class NewStaticAction
 
             if ($old_system !== null && $base !== '' && ! str_contains($base, ChainMemory::STAMP)) {
                 $stamp = $old_system->created_at->utc()->format('Hi');
-                $stamped = $this->stampChain($rolling, $base, $stamp);
+                $stamped = $this->stampChainAction->handle((int) $rolling->map_id, $base, $stamp, (int) $rolling->id);
             }
 
             $wormhole_id = $old->wormhole_id;
@@ -172,33 +173,5 @@ final readonly class NewStaticAction
             : $connection->from_map_solarsystem_id;
 
         return MapSolarsystem::query()->find($far_id);
-    }
-
-    /**
-     * Stamp every system named `base` or further down it (A, A1, A12…), and the
-     * numbers locked on their signatures. Plain names that only share a first
-     * letter ("Daisy") and names already stamped are left alone.
-     */
-    public function stampChain(MapSolarsystem $rolling, string $base, string $stamp): int
-    {
-        $systems = MapSolarsystem::query()
-            ->where('map_id', $rolling->map_id)
-            ->whereKeyNot($rolling->id)
-            ->whereNotNull('alias')
-            ->get()
-            ->filter(fn (MapSolarsystem $system): bool => self::isInChain((string) $system->alias, $base));
-
-        foreach ($systems as $system) {
-            $system->update(['alias' => self::stamped((string) $system->alias, $stamp)]);
-        }
-
-        Signature::query()
-            ->whereIn('map_solarsystem_id', $systems->pluck('id'))
-            ->whereNotNull('alias')
-            ->get()
-            ->filter(fn (Signature $signature): bool => ! str_contains((string) $signature->alias, ChainMemory::STAMP))
-            ->each(fn (Signature $signature) => $signature->update(['alias' => self::stamped((string) $signature->alias, $stamp)]));
-
-        return $systems->count();
     }
 }

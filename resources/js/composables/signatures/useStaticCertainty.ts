@@ -2,16 +2,17 @@ import { focusedClipboard } from '@/lib/popOut';
 import { useCombat } from '@/composables/combat/useCombat';
 import { useClipboardSetting } from '@/composables/useClipboardSetting';
 import { getTypesByCategory, signatureCategories } from '@/const/signatures';
-import { displayAlias, staticSlotFor } from '@/lib/alias';
+import { displayAlias, staticSlotFor, staticSlotAlias } from '@/lib/alias';
 import { visibleBookmarkName } from '@/lib/bookmark';
 import { asStaticHole, mappedBelow, pendingHoleBookmark, renameChanges } from '@/map/holeBookmark';
 import { planPendingHoles } from '@/lib/placeholders';
+import { noteStaticLeft, staticIsBack } from '@/lib/newStatic';
 import { classCode, decideStatic, followsOldStatic, type TCertaintyHole, type TCertaintyWayBack } from '@/lib/staticCertainty';
 import { updateSignature } from '@/map/actions/updateSignature';
 import type { MapStore } from '@/map/store/mapStore';
 import type { TMapSolarsystem } from '@/pages/maps';
 import type { TSignature } from '@/types/models';
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { signatureToast as toast } from '@/lib/signatureToast';
 
 /**
@@ -179,6 +180,37 @@ export function useStaticCertainty(store: MapStore): void {
         }
         return marked;
     }
+    /**
+     * 30 Dec: when home's static (or the one being rolled) goes, however it goes, the next hole
+     * jumped from there to its class is the new one (lib/newStatic).
+     */
+    const staticHolders = computed(() => {
+        const meta = store.meta.value;
+        const watched = [meta?.home_solarsystem_id, meta?.rage_roll?.solarsystem_id].filter((id) => id != null);
+        const holders = new Map<number, boolean>();
+        for (const system of store.systems.values()) {
+            if (!watched.includes(system.solarsystem_id)) continue;
+            const slot = staticSlotAlias(system.alias, store.meta.value?.bookmark_ignored_alias, Boolean(system.combat_home)).toUpperCase();
+            const named = [...store.connections.values()].some((connection) => {
+                if (connection.from_map_solarsystem_id !== system.id && connection.to_map_solarsystem_id !== system.id) return false;
+                const other = connection.from_map_solarsystem_id === system.id ? connection.to_map_solarsystem_id : connection.from_map_solarsystem_id;
+                return (store.systems.get(other)?.alias ?? '').toUpperCase() === slot;
+            });
+            holders.set(system.id, named || markedStatics(system).size > 0);
+        }
+        return holders;
+    });
+    watch(
+        staticHolders,
+        (holders, before) => {
+            for (const [id, has] of holders) {
+                if (has) staticIsBack(id);
+                else if (before?.get(id)) noteStaticLeft(id);
+            }
+        },
+        { immediate: true },
+    );
+
     function noticeGoneStatics(): void {
         const now = Date.now();
         for (const [id, at] of [...followed]) {

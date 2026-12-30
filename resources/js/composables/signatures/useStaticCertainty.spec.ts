@@ -1,6 +1,7 @@
 import { certainAsk, certaintyInputFor, followStatic, requestStaticCheck, useStaticCertainty } from '@/composables/signatures/useStaticCertainty';
 import type { MapStore } from '@/map/store/mapStore';
 import type { TMapConnection, TMapSolarsystem } from '@/pages/maps';
+import { minutesWithoutStatic, staticIsBack } from '@/lib/newStatic';
 import { followsOldStatic } from '@/lib/staticCertainty';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, nextTick, shallowReactive } from 'vue';
@@ -123,6 +124,21 @@ describe('the static check runs by itself', () => {
         await settle();
         expect(updateSignature).not.toHaveBeenCalled();
         expect(certainAsk.value).toMatchObject({ from: 'A5', to: 'A0' });
+    });
+
+    it('notices home losing its static when its pipe is disconnected', async () => {
+        staticIsBack(1);
+        const home = { ...daisy, solarsystem_id: 31, solarsystem: { class: '5', name: 'J2', statics: [{ name: 'V753', leads_to: 'c6' }] } } as unknown as TMapSolarsystem;
+        systems.set(1, home);
+        systems.set(2, alpha([]));
+        const connections = shallowReactive(new Map([[1, toDaisy]]));
+        const store = { systems, connections, bandLayout: { value: { parentOf: new Map() } }, meta: { value: { home_solarsystem_id: 31, bookmark_ignored_alias: 'Daisy' } } } as unknown as MapStore;
+        scope.run(() => useStaticCertainty(store));
+        await nextTick();
+        expect(minutesWithoutStatic(1)).toBeNull();
+        connections.delete(1);
+        await nextTick();
+        expect(minutesWithoutStatic(1)).toBe(0);
     });
 
     it('knows a successor by when it came', () => {
