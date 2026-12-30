@@ -239,7 +239,7 @@
       <button type="button" data-tab="run">PI run</button>
       <button type="button" data-tab="colonies">My colonies</button>
       <button type="button" data-tab="templates">Templates</button>
-      <button type="button" data-tab="options" title="Your P0 → P2 planets restarted weekly, every 4 or 2 days, or daily: ISK against logins">Setup options</button>
+      <button type="button" data-tab="options" title="Your P0 → P2 planets restarted every 2 weeks, weekly, every 4 or 2 days, or daily: ISK against logins">Setup options</button>
       <button type="button" data-tab="history" title="A planet's scans over time: how its hot spots drained and grew back">Scan history</button>
       <button type="button" class="app-only scan-open" hidden title="Spin a planet in EVE; the app maps its resources for the corp (desktop app only)">🌐 Planet scan</button>
       @if($leader)<button type="button" data-tab="corp">Corp overview</button>@endif

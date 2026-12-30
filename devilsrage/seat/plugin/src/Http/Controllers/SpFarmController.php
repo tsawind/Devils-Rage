@@ -14,16 +14,19 @@ use DevilsRage\Seat\Services\Holdings;
 use DevilsRage\Seat\Services\JitaPrices;
 use DevilsRage\Seat\Services\Leadership;
 use DevilsRage\Seat\Services\OmegaStatus;
+use DevilsRage\Seat\Services\ViewAs;
 use DevilsRage\Seat\Skills\FarmMath;
 use DevilsRage\Seat\Skills\TradeMath;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Seat\Eveapi\Models\Character\CharacterInfo;
 use Seat\Eveapi\Models\Character\CharacterSkill;
 use Seat\Web\Http\Controllers\Controller;
+use Seat\Web\Models\User;
 
 /**
  * SP farming: accounts at a glance, farm characters, what an extraction earns in
@@ -52,7 +55,10 @@ class SpFarmController extends Controller
 
     public function index(Request $request, Leadership $leadership, OmegaStatus $omega, JitaPrices $jita, FarmSkills $farmSkills, FarmOverview $overview, Holdings $holdings, FarmPrices $prices): View
     {
-        $user = auth()->user();
+        // 30 Dec: an admin can look at a member's page (read only, Services/ViewAs).
+        [$user, $viewing] = ViewAs::user($request);
+        $admin = ViewAs::isAdmin(auth()->user());
+        $members = $admin ? ViewAs::members() : [];
         $characterIds = array_map('intval', $user->associatedCharacterIds());
         $names = CharacterInfo::query()->whereIn('character_id', $characterIds)->orderBy('name')->pluck('name', 'character_id');
         $settings = $this->farmSettings();
@@ -126,6 +132,10 @@ class SpFarmController extends Controller
         $extractTotal = collect($details)->sum(fn (array $detail): int => $detail['extract']['count']);
 
         return view('devilsrage::spfarm.index', [
+            'viewAs' => ['admin' => $admin, 'viewing' => $viewing, 'user_id' => (int) $user->id, 'name' => (string) ($members[(int) $user->id] ?? $user->name), 'members' => $members],
+            'everyone' => $admin && ! $viewing
+                ? Cache::remember('devilsrage.spfarm.everyone', now()->addMinutes(10), fn (): array => $this->everyone(array_keys($members), $members, $overview, $holdings, $omega, $matrix['jita']['instant']['profit']))
+                : [],
             'names' => $names,
             'accounts' => $accounts,
             'omega' => $omegaStatus,
@@ -175,8 +185,40 @@ class SpFarmController extends Controller
                 'label' => $setting[0],
                 'value' => $settings[$key],
             ])->all(),
-            'canEditSettings' => $leadership->isLeader($user),
+            'canEditSettings' => ! $viewing && $leadership->isLeader($user),
         ]);
+    }
+
+    /**
+     * 30 Dec: every member's spare skill points and money in one table, for admins.
+     *
+     * @param  list<int>  $userIds
+     * @param  array<int, string>  $names
+     * @return list<array{user_id: int, name: string, characters: int, extractions: int, isk: float, wallets: float, plex: int, accounts: int, omega: int}>
+     */
+    private function everyone(array $userIds, array $names, FarmOverview $overview, Holdings $holdings, OmegaStatus $omega, float $profit): array
+    {
+        $rows = [];
+        foreach (User::query()->whereIn('id', $userIds)->get() as $member) {
+            $ids = array_map('intval', $member->associatedCharacterIds());
+            $details = $overview->characters($ids, $profit);
+            $held = $holdings->characters($ids);
+            $accounts = Account::query()->where('user_id', $member->id)->with('characters')->ordered()->get();
+            $rows[] = [
+                'user_id' => (int) $member->id,
+                'name' => (string) ($names[(int) $member->id] ?? $member->name),
+                'characters' => count($ids),
+                'extractions' => (int) collect($details)->sum(fn (array $detail): int => $detail['extract']['count']),
+                'isk' => (float) collect($details)->sum(fn (array $detail): float => (float) $detail['extract']['isk']),
+                'wallets' => (float) array_sum(array_column($held, 'isk')),
+                'plex' => (int) (array_sum(array_column($held, 'plex')) + $accounts->sum('plex_vault')),
+                'accounts' => $accounts->count(),
+                'omega' => collect($omega->forAccounts($accounts))->filter(fn (array $om): bool => in_array($om['state'], ['ok', 'soon', 'auto'], true))->count(),
+            ];
+        }
+        usort($rows, fn (array $a, array $b): int => $b['isk'] <=> $a['isk']);
+
+        return $rows;
     }
 
     public function store(Request $request): RedirectResponse

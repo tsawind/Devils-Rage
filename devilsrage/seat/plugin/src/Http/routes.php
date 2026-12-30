@@ -110,6 +110,8 @@ Route::group([
     Route::post('sp-farm/settings', [SpFarmController::class, 'settings'])->name('devilsrage.spfarm.settings');
     Route::post('sp-farm/{characterId}/delete', [SpFarmController::class, 'destroy'])->whereNumber('characterId')->name('devilsrage.spfarm.delete');
 
+    Route::get('fleet-readiness', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'index'])->name('devilsrage.readiness');
+    Route::post('fleet-readiness', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'store'])->name('devilsrage.readiness.store');
     Route::get('skill-plans', [SkillPlansController::class, 'index'])->name('devilsrage.skillplans.index');
     Route::post('skill-plans', [SkillPlansController::class, 'store'])->name('devilsrage.skillplans.store');
     Route::get('skill-plans/{plan}', [SkillPlansController::class, 'show'])->name('devilsrage.skillplans.show');

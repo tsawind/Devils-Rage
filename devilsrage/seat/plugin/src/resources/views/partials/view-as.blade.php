@@ -29,7 +29,7 @@
     const realWindowOpen = window.open.bind(window);
     window.open = (url, ...rest) => (String(url || '').includes('dr-app.invalid') ? null : realWindowOpen(url, ...rest));
     window.__DR_VIEW_AS__ = true;
-    const allowed = (el) => el.closest('#dr-view-as, nav, [data-tab], a[href], details > summary, .tab, .tabs');
+    const allowed = (el) => el.closest('#dr-view-as, nav, [data-tab], a[href], details > summary, .tab, .tabs, [data-currency], [id^="calc-"]');
     document.addEventListener('click', (e) => {
       const t = e.target.closest('button, input, select, textarea, [contenteditable]');
       if (t && !allowed(t)) { e.preventDefault(); e.stopImmediatePropagation(); }

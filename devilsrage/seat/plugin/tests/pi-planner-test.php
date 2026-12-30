@@ -209,6 +209,12 @@ check('14 h early: leave it until the next reset', ($byName['Close']['align']['k
 check('in step: nothing said', $byName['InStep']['align'] === null);
 $quiet = $gp->run([2 => ['name' => 'Midweek', 'planets' => [$at(2, $now + 72 * $h)]]]);
 check('no run due: no line-up', $quiet['characters'] === [] && $quiet['next_reset'] === null && $quiet['clear'][0]['align'] === null);
+// 30 Dec: a run on 14-day programs leaves a weekly character in its own rhythm.
+$long = $at(5, $now - 5 * $h);
+$long['extractors'][0]['install'] = $now - (336 + 5) * $h;
+$mixed = $gp->run([5 => ['name' => 'Fortnight', 'planets' => [$long]], 2 => ['name' => 'Midweek', 'planets' => [$at(2, $now + 72 * $h)]]]);
+check('14-day run: next reset in 14 days', $mixed['next_reset'] === $now + 336 * $h);
+check('14-day run: the weekly one is left alone', array_column($mixed['characters'], 'name') === ['Fortnight'] && $mixed['clear'][0]['align'] === null);
 
 // Customs offices go to the planet whose goods they hold.
 $other = $gas; $other['planet_id'] = 78; foreach ($other['factories'] as &$f) { $f['outputs'] = $f['kind'] === 'advanced' ? [3689] : $f['outputs']; } unset($f);
