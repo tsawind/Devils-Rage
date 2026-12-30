@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/context-menu';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import PillLocation from '@/components/user/PillLocation.vue';
+import PillWayIn from '@/components/user/PillWayIn.vue';
 import { useCharacterPills } from '@/composables/useCharacterPills';
 import useUser from '@/composables/useUser';
 import { auth, logout } from '@/routes';
@@ -105,6 +106,7 @@ function switchMain(characterId: number): void {
                         <p v-if="myQuick.length === 0" class="px-2 py-1 text-[11px] text-muted-foreground">Right-click this pill → Quick list to shorten this list.</p>
                     </DropdownMenuContent>
                 </DropdownMenu>
+                <PillWayIn v-if="onMap && location" :character-id="main.id" />
             </div>
         </ContextMenuTrigger>
         <ContextMenuContent class="w-60">

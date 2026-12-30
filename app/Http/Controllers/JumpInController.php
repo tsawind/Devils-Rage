@@ -51,7 +51,7 @@ final class JumpInController extends Controller
             $range = $best($key);
             $rows = [];
             foreach ($exits as $exit) {
-                $row = JumpPlanner::fromExit((int) $exit->solarsystem_id, $landing['id'], $range);
+                $row = JumpPlanner::fromExit((int) $exit->solarsystem_id, $landing['id'], $range, $key === 'blops');
                 if ($row !== null) {
                     $rows[] = [...$row, 'alias' => $exit->alias];
                 }

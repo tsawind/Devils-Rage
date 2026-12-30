@@ -28,6 +28,7 @@ import WatchLayer from '@/map/components/overlays/WatchLayer.vue';
 import PlaceholderContextMenu from '@/map/components/overlays/PlaceholderContextMenu.vue';
 import PlaceholderDetailsPopover from '@/map/components/overlays/PlaceholderDetailsPopover.vue';
 import ConnectionPopover from '@/map/components/overlays/ConnectionPopover.vue';
+import WayInDialog from '@/map/components/overlays/WayInDialog.vue';
 import ChainBeyondDialog from '@/map/components/overlays/ChainBeyondDialog.vue';
 import ClearChainDialog from '@/map/components/overlays/ClearChainDialog.vue';
 import ClearSideChainsDialog from '@/map/components/overlays/ClearSideChainsDialog.vue';
@@ -362,6 +363,8 @@ whenever(Delete, () => {
     <IntelDialogHost />
     <ClearChainDialog />
     <ChainBeyondDialog />
+    <!-- 30 Dec: Bring a pilot here -->
+    <WayInDialog />
     <ClearSideChainsDialog />
     <StaticCertainDialog />
     <StaticConfirmDialog />

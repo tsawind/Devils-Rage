@@ -16,7 +16,7 @@ use Throwable;
 
 /**
  * Patch 37: the jump skills of a pilot, read with the Skills permission (cached an hour):
- * Jump Drive Calibration, Capital Jump Portal Generation, Command Carriers and the four
+ * Jump Drive Calibration, Jump Fuel Conservation, Capital Jump Portal Generation, Command Carriers and the four
  * racial Carrier skills. Null when the pilot hasn't granted Skills or ESI fails.
  */
 final readonly class PilotJumpSkills
@@ -24,6 +24,7 @@ final readonly class PilotJumpSkills
     public const array SKILLS = [
         'jdc' => 'Jump Drive Calibration',
         'portal' => 'Capital Jump Portal Generation',
+        'fuel' => 'Jump Fuel Conservation',
         'command' => 'Command Carriers',
         'amarr' => 'Amarr Carrier',
         'caldari' => 'Caldari Carrier',
@@ -45,7 +46,7 @@ final readonly class PilotJumpSkills
         }
 
         /** @var array<string, int>|null */
-        return Cache::remember(sprintf('pilot-jump-skills:%d', $character->id), now()->addHour(), function () use ($character): ?array {
+        return Cache::remember(sprintf('pilot-jump-skills:2:%d', $character->id), now()->addHour(), function () use ($character): ?array {
             try {
                 $result = $this->esi->getCharacterSkills($character);
             } catch (Throwable) {
@@ -82,7 +83,7 @@ final readonly class PilotJumpSkills
     private static function skillIds(): array
     {
         /** @var array<string, int> */
-        return Cache::remember('pilot-jump-skills:ids', now()->addDay(), fn (): array => Type::query()
+        return Cache::remember('pilot-jump-skills:ids:2', now()->addDay(), fn (): array => Type::query()
             ->whereIn('name', array_values(self::SKILLS))
             ->pluck('id', 'name')
             ->map(fn (mixed $id): int => (int) $id)

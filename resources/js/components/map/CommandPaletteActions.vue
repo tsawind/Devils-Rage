@@ -92,7 +92,7 @@ const kinds = computed(() => {
 function exitLine(exit: TExit, kind: TKind): string {
     const name = exit.alias && exit.alias !== exit.from ? `${exit.alias} ${exit.from}` : exit.from;
     if (exit.direct) return `${name}: ${lightyears(exit.ly)} ✓ jump straight in`;
-    if (exit.via) return `${name}: ${exit.via.gates} ${exit.via.gates === 1 ? 'gate' : 'gates'} to ${exit.via.name}, then jump${exit.highsec ? ' (no jumping out of highsec)' : ''}`;
+    if (exit.via) return `${name}: ${exit.via.gates} ${exit.via.gates === 1 ? 'gate' : 'gates'} to ${exit.via.name}, then jump${exit.highsec && kind.key === 'carrier' ? ' (carriers can’t be in highsec)' : ''}`;
     return `${name}: ${lightyears(exit.ly)}, nothing within ${lightyears(kind.range_ly)} in 12 gates`;
 }
 

@@ -20,6 +20,7 @@ import usePermission from '@/composables/usePermission';
 import { useRageRoll } from '@/composables/useRageRoll';
 import { useRallyPoint } from '@/composables/useRallyPoint';
 import useUser from '@/composables/useUser';
+import { wayInTarget } from '@/composables/useWayIn';
 import { useWaypoint } from '@/composables/useWaypoint';
 import { isWormholeClass } from '@/const/solarsystemClasses';
 import { combatColorLabel, describeChainRoute } from '@/lib/combat';
@@ -31,7 +32,7 @@ import { updateMapSolarsystem } from '@/map/actions/updateMapSolarsystem';
 import { useAddConnectionDialog } from '@/map/interactions/useAddConnectionDialog';
 import { TMapSolarsystem } from '@/pages/maps';
 import { TMapSolarsystemStatus } from '@/types/models';
-import { Brush, Check, Megaphone, ClipboardCopy, Compass, Eraser, Eye, Flag, Home, ListRestart, Map, MapPin, Navigation, NotebookPen, Pin, ShieldAlert, Route, Scissors, Trash2, Users, Volume2, VolumeX, Waypoints } from 'lucide-vue-next';
+import { Brush, Check, Megaphone, ClipboardCopy, Compass, Eraser, Eye, Flag, Home, ListRestart, Map, MapPin, Navigation, NotebookPen, Pin, ShieldAlert, Route, Scissors, Trash2, Users, Volume2, VolumeX, Waypoints, Zap } from 'lucide-vue-next';
 import { isSystemMuted, setSystemMuted } from '@/lib/mutedSystems';
 import { setConnectionWatched } from '@/map/actions/holeChecked';
 import { chainParents } from '@/map/store/derived';
@@ -253,6 +254,11 @@ const inbound = computed(() => {
         <ContextMenuSeparator />
 
         <SolarsystemExternalLinks :solarsystem="map_solarsystem.solarsystem" />
+        <!-- 30 Dec: every way for one of your pilots to get to this exit, by gates or jump drive -->
+        <ContextMenuItem v-if="user && !isWormholeClass(map_solarsystem.solarsystem.class)" @select="wayInTarget = { exitId: map_solarsystem.solarsystem_id, characterId: null }">
+            <Zap class="size-4" />
+            Bring a pilot here…
+        </ContextMenuItem>
         <ContextMenuSub v-if="user && !isWormholeClass(map_solarsystem.solarsystem.class)">
             <ContextMenuSubTrigger>
                 <Navigation class="size-4" />

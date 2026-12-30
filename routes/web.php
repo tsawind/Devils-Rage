@@ -86,6 +86,7 @@ use App\Http\Controllers\TrackingController;
 use App\Http\Controllers\UserCharacterController;
 use App\Http\Controllers\WatchBoardController;
 use App\Http\Controllers\WaypointController;
+use App\Http\Controllers\WayInController;
 use App\Http\Controllers\WindowSwitchController;
 use App\Http\Middleware\SetMapShareToken;
 use App\Http\Controllers\Seat\SeatCharactersController;
@@ -298,6 +299,9 @@ Route::middleware('auth')->group(function () {
     Route::post('fleets/quick', [FleetLayoutController::class, 'quickBuild'])->middleware('throttle:10,1')->name('fleets.quick.build');
     Route::post('fleet-layouts/resolve', [FleetLayoutController::class, 'resolve'])->middleware('throttle:30,1')->name('fleet-layouts.resolve');
     Route::get('maps/{map}/jump-in', [JumpInController::class, 'show'])->middleware('throttle:60,1')->name('maps.jump-in.show');
+    // 30 Dec: how far your pilots in k-space are from the chain, and every way in for one of them.
+    Route::get('maps/{map}/ways-in', [WayInController::class, 'index'])->middleware('throttle:60,1')->name('maps.ways-in.index');
+    Route::get('maps/{map}/way-in', [WayInController::class, 'show'])->middleware('throttle:60,1')->name('maps.way-in.show');
     Route::get('maps/{map}/ship-profiles', [ShipProfileController::class, 'index'])->name('maps.ship-profiles.index');
     Route::put('maps/{map}/ship-profiles', [ShipProfileController::class, 'update'])->name('maps.ship-profiles.update');
     Route::delete('maps/{map}/ship-profiles', [ShipProfileController::class, 'destroy'])->name('maps.ship-profiles.destroy');
