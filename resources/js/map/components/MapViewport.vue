@@ -188,8 +188,15 @@ const contentSize = computed(() => {
 /**
  * Patch 54: the pop-out's map has half a window of empty room on every side, so its character
  * can always sit in the middle, even at the edge of the chain (the map can't scroll past its edges).
+ *
+ * 30 Dec (Tsa: "need the map to expand a bit more upwards"): the main map has room above its top row,
+ * so that row isn't stuck behind the pilots in the corner.
  */
-const room = computed(() => (popout ? { x: Math.round(viewWidth.value / 2), y: Math.round(viewHeight.value / 2) } : { x: 0, y: 0 }));
+const TOP_ROOM = 96;
+const room = computed(() => {
+    if (popout) return { x: Math.round(viewWidth.value / 2), y: Math.round(viewHeight.value / 2) };
+    return { x: 0, y: store.isTreeLayout.value ? TOP_ROOM : 0 };
+});
 watch(room, (value) => (store.canvasOffset.value = value), { immediate: true });
 // The pop-out window resized (or the map folded open): back to the middle.
 watch(room, () => {
@@ -197,15 +204,16 @@ watch(room, () => {
 });
 const surfaceStyle = computed(() => ({
     ...(scrollableContainerStyle.value ?? {}),
-    ...(popout ? { paddingLeft: `${room.value.x}px`, paddingTop: `${room.value.y}px` } : {}),
+    ...(room.value.x || room.value.y ? { paddingLeft: `${room.value.x}px`, paddingTop: `${room.value.y}px` } : {}),
 }));
 
 const mapContainerStyle = computed(() => {
     const cell = `${store.config.value.grid_size * store.scale.value}px`;
     const baseStyle = {
         backgroundSize: `${cell} ${cell}`,
-        minHeight: `${contentSize.value.y + room.value.y}px`,
-        minWidth: `${contentSize.value.x + room.value.x}px`,
+        // The pop-out has that room on the far sides too.
+        minHeight: `${contentSize.value.y + (popout ? room.value.y : 0)}px`,
+        minWidth: `${contentSize.value.x + (popout ? room.value.x : 0)}px`,
     };
 
     // In "grid" mode the image is painted onto the scaled map content, so it
@@ -255,7 +263,7 @@ const {
     onTrackMousedown,
     onScrollAreaEnter,
     onScrollAreaMousemove,
-} = useMapScrollbars(surface, () => contentSize.value, store.scale);
+} = useMapScrollbars(surface, () => ({ x: contentSize.value.x, y: contentSize.value.y + (popout ? 0 : room.value.y) }), store.scale);
 
 /** The live marquee box in screen pixels within the canvas. */
 const marqueeRect = computed(() => {
