@@ -33,6 +33,7 @@ use Illuminate\Support\Str;
  * @property bool $detect watch for wormhole activations (hole cameras)
  * @property CarbonImmutable|null $last_seen_at
  * @property CarbonImmutable|null $pinned_at 29 Dec: watching the hole it's on now, without a break, since then
+ * @property CarbonImmutable|null $blind_since 30 Dec: the hole isn't in its picture since then (the pilot left, or a window covers it)
  * @property CarbonImmutable|null $ended_at
  * @property CarbonImmutable $created_at
  * @property CarbonImmutable $updated_at
@@ -57,6 +58,7 @@ final class MapCamera extends Model
         self::saving(function (MapCamera $camera): void {
             if ($camera->map_connection_id === null && $camera->signature_id === null) {
                 $camera->pinned_at = null;
+                $camera->blind_since = null;
 
                 return;
             }
@@ -68,6 +70,14 @@ final class MapCamera extends Model
             $running = in_array($camera->getOriginal('status'), ['starting', 'live', 'standby'], true)
                 && $seen instanceof CarbonImmutable
                 && $seen->gt(now()->subSeconds((int) config('cameras.stale_seconds')));
+            if (! $sameHole || ! $running) {
+                $camera->blind_since = null;
+            }
+            if ($camera->blind_since !== null) {
+                $camera->pinned_at = null;
+
+                return;
+            }
             if (! $sameHole || ! $running || $camera->pinned_at === null) {
                 $camera->pinned_at = CarbonImmutable::now();
             }
@@ -137,6 +147,7 @@ final class MapCamera extends Model
             'detect' => 'boolean',
             'last_seen_at' => 'immutable_datetime',
             'pinned_at' => 'immutable_datetime',
+            'blind_since' => 'immutable_datetime',
             'ended_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

@@ -26,5 +26,6 @@ describe('camera incidents', () => {
         expect(incidentSummary({ activation: 1, appeared: 2, vanished: 1 })).toBe('⚡ Activation · ＋2 ships · － ship');
         expect(incidentSummary({ activation: 3 })).toBe('⚡ Activations ×3');
         expect(incidentSummary({ local_in: 1 })).toBe('＋ in local');
+        expect(incidentSummary({ blind: 2 })).toBe('🚫 hole out of view');
     });
 });

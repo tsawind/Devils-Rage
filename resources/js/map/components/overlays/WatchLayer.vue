@@ -201,6 +201,8 @@ const CAMERA_EVENT_MINUTES = 15;
 const PENDING_MINUTES = 5;
 const CAMERA_TEXT: Record<string, string> = {
     activation: '⚡ Jump seen',
+    blind: '🚫 Hole out of view',
+    sighted: '👁 Hole in view again',
     appeared: '＋ Ship on the overview',
     vanished: '－ Ship left the overview',
     scan_new: '＋ New scan result',
