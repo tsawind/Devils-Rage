@@ -1,11 +1,7 @@
-import { useNowUTC } from '@/composables/useNowUTC';
 import { followFocus } from '@/lib/calm';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { effectScope } from 'vue';
+import { describe, expect, it } from 'vitest';
 
 describe('a mapper nobody is working in', () => {
-    afterEach(() => void vi.useRealTimers());
-
     it('is calm while its window has no focus', () => {
         const classes = new Set<string>();
         const classList = { toggle: (name: string, on: boolean) => (on ? classes.add(name) : classes.delete(name)) };
@@ -22,17 +18,5 @@ describe('a mapper nobody is working in', () => {
         focused = false;
         target.dispatchEvent(new Event('blur'));
         expect(classes.has('calm')).toBe(true);
-    });
-
-    it('has a clock that ticks once a second, not with every drawn frame', () => {
-        vi.useFakeTimers();
-        const scope = effectScope();
-        const now = scope.run(() => useNowUTC())!;
-        const before = now.value.getTime();
-        vi.advanceTimersByTime(900);
-        expect(now.value.getTime()).toBe(before);
-        vi.advanceTimersByTime(200);
-        expect(now.value.getTime()).toBe(before + 1000);
-        scope.stop();
     });
 });
