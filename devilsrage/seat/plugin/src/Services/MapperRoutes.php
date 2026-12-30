@@ -36,10 +36,24 @@ final class MapperRoutes
     }
 
     /**
+     * 29 Dec: sets the in-game destination (then the stops after it) of some of the member's own
+     * characters; without systems it only says who is online and may.
+     *
+     * @param  list<int>  $characterIds  the member's characters
+     * @param  list<int>  $pilotIds
+     * @param  list<int>  $systemIds
+     * @return array<string, mixed>|null
+     */
+    public function waypoint(array $characterIds, array $pilotIds, array $systemIds, bool $add): ?array
+    {
+        return $this->ask('post', '/seat-api/asset-waypoint', ['characters' => implode(',', $characterIds), 'pilots' => $pilotIds, 'systems' => $systemIds, 'add' => $add], 25);
+    }
+
+    /**
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>|null
      */
-    private function ask(string $method, string $path, array $data): ?array
+    private function ask(string $method, string $path, array $data, int $timeout = 6): ?array
     {
         $key = (string) config('devilsrage.bot_api_key', '');
         $url = rtrim((string) config('devilsrage.mapper_url', ''), '/');
@@ -47,7 +61,7 @@ final class MapperRoutes
             return null;
         }
         try {
-            $request = Http::timeout(6)->acceptJson()->withHeaders(['X-DR-Key' => $key, 'User-Agent' => "Devil's Rage SeAT plugin"]);
+            $request = Http::timeout($timeout)->acceptJson()->withHeaders(['X-DR-Key' => $key, 'User-Agent' => "Devil's Rage SeAT plugin"]);
             $response = $method === 'post' ? $request->asJson()->post($url.$path, $data) : $request->get($url.$path, $data);
             if ($response->status() === 422) {
                 return ['error' => (string) $response->json('message', 'The mapper said no.')];

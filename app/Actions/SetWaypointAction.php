@@ -13,16 +13,16 @@ final readonly class SetWaypointAction
     public function __construct(private Esi $esi) {}
 
     /**
-     * Execute the action.
+     * Execute the action. False when EVE didn't take it.
      *
      * @throws ConnectionException
      */
-    public function handle(Character $character, array $data): void
+    public function handle(Character $character, array $data): bool
     {
-        $this->esi->setWaypoint($character,
+        return ! $this->esi->setWaypoint($character,
             destination_id: $data['destination_id'],
             add_to_beginning: $data['add_to_beginning'],
             clear_other_waypoints: $data['clear_other_waypoints'],
-        );
+        )->failed();
     }
 }
