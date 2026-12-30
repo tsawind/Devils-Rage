@@ -60,7 +60,17 @@ if ! "${C[@]}" up -d --no-build 2>&1 | tail -n 15; then
     exit 1
 fi
 "${C[@]}" exec -T app php artisan migrate --force </dev/null | tail -n 5
-"${C[@]}" exec -T scheduler php artisan schedule:clear-cache </dev/null
+# Locks a task held as the old scheduler stopped (they'd keep it waiting for up to a day). 29 Dec:
+# killed once (137) while the scheduler was still starting: tried again, and it never ends the deploy.
+cleared=no
+for _ in 1 2 3 4 5 6; do
+    if "${C[@]}" exec -T scheduler php artisan schedule:clear-cache </dev/null; then
+        cleared=yes
+        break
+    fi
+    sleep 10
+done
+echo "== Scheduler locks cleared: $cleared"
 
 # The version before stays (docker tag wormhole-systems:previous wormhole-systems:production, then
 # up -d); older ones go.
