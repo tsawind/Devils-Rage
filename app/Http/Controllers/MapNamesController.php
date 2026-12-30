@@ -40,7 +40,8 @@ final class MapNamesController extends Controller
                 : [];
             $connection = $signature?->map_connection_id !== null ? MapConnection::query()->find($signature->map_connection_id) : null;
             $ends = $connection instanceof MapConnection ? [(int) $connection->from_map_solarsystem_id, (int) $connection->to_map_solarsystem_id] : [];
-            $undo->capture($mapSolarsystem->map, $user->id, $token, systemIds: array_values(array_unique([$mapSolarsystem->id, ...$holders, ...$ends])), signatureSystemIds: $signature instanceof Signature ? [(int) $signature->map_solarsystem_id] : []);
+            $chain = $validated['action'] === 'old-chain' ? $action->chainOf($mapSolarsystem) : [];
+            $undo->capture($mapSolarsystem->map, $user->id, $token, systemIds: array_values(array_unique([$mapSolarsystem->id, ...$holders, ...$ends, ...$chain])), signatureSystemIds: $signature instanceof Signature ? [(int) $signature->map_solarsystem_id] : []);
         }
 
         match ($validated['action']) {
@@ -49,6 +50,7 @@ final class MapNamesController extends Controller
             'adopt' => $action->adopt($mapSolarsystem, $this->required($signature)),
             'keep' => $action->keep($mapSolarsystem),
             'reset-numbers' => $action->resetNumbers($mapSolarsystem),
+            'old-chain' => $action->oldChain($mapSolarsystem),
             'hole' => $action->renameHole($mapSolarsystem, $this->required($signature), (string) $validated['name']),
             'rename' => $action->renameTo($mapSolarsystem, $this->required($signature), (string) $validated['name'], (string) ($validated['mode'] ?? 'plain'), $validated['next'] ?? null),
         };

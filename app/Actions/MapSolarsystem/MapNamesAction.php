@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\MapSolarsystem;
 
 use App\Actions\MapConnections\BroadcastMapConnectionAction;
+use App\Actions\MapRageRoll\StampChainAction;
 use App\Events\Signatures\SignatureUpdatedEvent;
 use App\Models\MapConnection;
 use App\Models\MapSolarsystem;
@@ -28,6 +29,7 @@ use Throwable;
  *   the old one becomes "was" there (its way back is still to re-bookmark).
  * - rename: a double-click rename whose name is taken: swap, give the other the next number,
  *   or keep it as a floating name.
+ * - old-chain: a side chain no longer linked to home gives its names up ("Alpha~1505").
  * Main names are unique on the map; floating names never hold a number.
  */
 final readonly class MapNamesAction
@@ -36,7 +38,56 @@ final readonly class MapNamesAction
         private UpdateMapSolarsystemAction $updateMapSolarsystemAction,
         private BroadcastMapConnectionAction $broadcastMapConnectionAction,
         private MapBroadcaster $mapBroadcaster,
+        private StampChainAction $stampChainAction,
     ) {}
+
+    /**
+     * 30 Dec: a side chain that isn't linked to home any more gives its names up, so the hole that
+     * took its place can have them. It stays on the map.
+     *
+     * @throws Throwable
+     */
+    public function oldChain(MapSolarsystem $system): void
+    {
+        $ids = $this->chainOf($system);
+        $members = MapSolarsystem::query()->whereIn('id', $ids)->get();
+        $home = $system->map->home_solarsystem_id;
+        if ($home !== null && $members->contains('solarsystem_id', $home)) {
+            throw ValidationException::withMessages(['alias' => 'This chain is still linked to home.']);
+        }
+
+        $starts = $members
+            // Chain names only ("A", "A01"), not one somebody made up; rage lanes number on their own.
+            ->filter(fn (MapSolarsystem $member): bool => preg_match('/^([A-Z]|[A-Z0-9]*\d[A-Z0-9]*)$/i', mb_trim((string) $member->alias)) === 1 && blank($member->combat_color))
+            ->sortBy(fn (MapSolarsystem $member): int => mb_strlen((string) $member->alias));
+        DB::transaction(function () use ($starts, $ids): void {
+            foreach ($starts as $start) {
+                $start->refresh();
+                // Already renamed with the chain it starts.
+                if (ChainMemory::isStamped($start->alias)) {
+                    continue;
+                }
+                $this->stampChainAction->handle((int) $start->map_id, mb_strtoupper(mb_trim((string) $start->alias)), $start->created_at->utc()->format('Hi'), onlyIds: $ids, kept: true);
+            }
+        });
+        $this->mapBroadcaster->resync($system->map_id);
+    }
+
+    /**
+     * The systems linked to this one, itself included.
+     *
+     * @return list<int>
+     */
+    public function chainOf(MapSolarsystem $system): array
+    {
+        $adjacency = [];
+        foreach (MapConnection::query()->where('map_id', $system->map_id)->get(['from_map_solarsystem_id', 'to_map_solarsystem_id']) as $connection) {
+            $adjacency[(int) $connection->from_map_solarsystem_id][] = (int) $connection->to_map_solarsystem_id;
+            $adjacency[(int) $connection->to_map_solarsystem_id][] = (int) $connection->from_map_solarsystem_id;
+        }
+
+        return HideOldChainsAction::component((int) $system->id, $adjacency);
+    }
 
     /**
      * Switch a system's main name to the number of the hole `$signature` (on the far side) leads in by.

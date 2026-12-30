@@ -13,6 +13,8 @@ export type TNamesChange =
     | { action: 'drop'; signature_id?: number | null; name?: string | null }
     | { action: 'keep' }
     | { action: 'reset-numbers' }
+    /** 30 Dec: a side chain cut off from home: "Alpha" becomes "Alpha~1505", for the whole chain. */
+    | { action: 'old-chain' }
     | { action: 'hole'; signature_id: number; name: string }
     | { action: 'rename'; signature_id: number; name: string; mode: TRenameMode; next?: string | null };
 

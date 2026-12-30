@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Actions\MapConnections;
 
+use App\Actions\MapRageRoll\NewStaticAction;
+use App\Actions\MapRageRoll\StampChainAction;
 use App\Actions\MapSolarsystem\DeleteMapSolarsystemAction;
 use App\Actions\MapSolarsystem\HideMapSolarsystemsAction;
 use App\Models\MapConnection;
@@ -18,6 +20,7 @@ final readonly class DeleteMapConnectionAction
         private DeleteMapSolarsystemAction $deleteMapSolarsystemAction,
         private MapBroadcaster $mapBroadcaster,
         private HideMapSolarsystemsAction $hideMapSolarsystemsAction,
+        private StampChainAction $stampChainAction,
     ) {}
 
     /**
@@ -29,6 +32,31 @@ final readonly class DeleteMapConnectionAction
      * @return list<int>
      */
     public function systemsCutOffBy(MapConnection $mapConnection): array
+    {
+        $map = $mapConnection->map;
+        $cut = $this->beyond($mapConnection);
+        if ($cut === []) {
+            return [];
+        }
+
+        // Only systems still on the map, never home / pinned / rally / rage ones.
+        return MapSolarsystem::query()
+            ->where('map_id', $map->id)
+            ->whereIn('id', $cut)
+            ->get()
+            ->reject(fn (MapSolarsystem $system): bool => ChainMemory::isProtected($map, $system))
+            ->pluck('id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Everything this pipe links to home and nothing else does, kept systems included.
+     *
+     * @return list<int>
+     */
+    public function beyond(MapConnection $mapConnection): array
     {
         $map = $mapConnection->map;
         $home = $map->home_solarsystem_id === null ? null : MapSolarsystem::query()
@@ -64,26 +92,13 @@ final readonly class DeleteMapConnectionAction
             return array_keys($seen);
         };
 
-        $cut = array_values(array_diff($reach(null), $reach((int) $mapConnection->id)));
-        if ($cut === []) {
-            return [];
-        }
-
-        // Only systems still on the map, never home / pinned / rally / rage ones.
-        return MapSolarsystem::query()
-            ->where('map_id', $map->id)
-            ->whereIn('id', $cut)
-            ->get()
-            ->reject(fn (MapSolarsystem $system): bool => ChainMemory::isProtected($map, $system))
-            ->pluck('id')
-            ->map(fn (mixed $id): int => (int) $id)
-            ->values()
-            ->all();
+        return array_values(array_diff($reach(null), $reach((int) $mapConnection->id)));
     }
 
     /**
      * Patch 37: $keepChain: "Disconnect (keep as side chain)": what the pipe linked to home
-     * stays on the map, in Side chains.
+     * stays on the map, in Side chains. 30 Dec: under its old names ("Alpha~1505"), so the next
+     * hole can be Alpha.
      *
      * @throws Throwable
      */
@@ -93,6 +108,7 @@ final readonly class DeleteMapConnectionAction
 
         $from_map_solarsystem = $mapConnection->fromMapSolarsystem;
         $to_map_solarsystem = $mapConnection->toMapSolarsystem;
+        $beyond = $this->beyond($mapConnection);
         $cut_off = $keepChain ? [] : $this->systemsCutOffBy($mapConnection);
 
         $mapConnection->delete();
@@ -101,6 +117,9 @@ final readonly class DeleteMapConnectionAction
         if ($cut_off !== []) {
             $this->hideMapSolarsystemsAction->handle($map, $cut_off);
         }
+        $renamed = in_array($to_map_solarsystem->id, $beyond, true)
+            ? $this->freeNames($from_map_solarsystem, $to_map_solarsystem, $beyond, $keepChain)
+            : (in_array($from_map_solarsystem->id, $beyond, true) && $this->freeNames($to_map_solarsystem, $from_map_solarsystem, $beyond, $keepChain));
 
         $removed_system_ids = [];
         if ($remove_map_solarsystem) {
@@ -115,6 +134,31 @@ final readonly class DeleteMapConnectionAction
         }
 
         $this->mapBroadcaster->connectionsRemoved($map->id, [$mapConnection->id], $removed_system_ids);
+        if ($renamed) {
+            $this->mapBroadcaster->resync($map->id);
+        }
+    }
+
+    /**
+     * What stays on the map after its pipe went gives its names up, as after a rage roll. Only names
+     * that came from the chain it hung on (A off home, A0 off A), not one somebody made up.
+     *
+     * @param  list<int>  $beyond
+     */
+    private function freeNames(MapSolarsystem $near, MapSolarsystem $far, array $beyond, bool $kept): bool
+    {
+        $base = mb_strtoupper(mb_trim((string) $far->alias));
+        $nearName = mb_strtoupper(mb_trim((string) $near->alias));
+        $isHome = $near->map->home_solarsystem_id === $near->solarsystem_id;
+        $numbered = $isHome
+            ? preg_match('/^[A-Z]$/', $base) === 1
+            : $nearName !== '' && $base !== $nearName && NewStaticAction::isInChain($base, $nearName);
+        // Rage lanes number on their own (1, 2, 11), per colour.
+        if (! $numbered || filled($far->combat_color)) {
+            return false;
+        }
+
+        return $this->stampChainAction->handle((int) $near->map_id, $base, $far->created_at->utc()->format('Hi'), (int) $near->id, $beyond, $kept) > 0;
     }
 
     /**

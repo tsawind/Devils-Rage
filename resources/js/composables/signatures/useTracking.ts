@@ -16,6 +16,7 @@ import useUser from '@/composables/useUser';
 import { aliasTargetKind, displayAlias, isIgnoredAlias, staticSlotAlias, staticSlotAliasAt, suggestAlias } from '@/lib/alias';
 import { askLoop } from '@/composables/signatures/loopPrompt';
 import { isStampedName } from '@/lib/floatingNames';
+import { minutesWithoutStatic, newStaticAlias } from '@/lib/newStatic';
 import { countsUp } from '@/lib/numberingHubs';
 import { isWormholeSignature, planAliasesForSystem } from '@/lib/aliasPlan';
 import { jumpMatchesArm, myArmedHole } from '@/lib/arming';
@@ -26,6 +27,7 @@ import { isWormholeSystem } from '@/lib/solarsystem';
 import { disarmSignature } from '@/map/actions/arm';
 import { requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { useMapStore } from '@/map/store/mapStore';
+import { updateMapSolarsystem } from '@/map/actions/updateMapSolarsystem';
 import { createTracking, updateMapUserSettings, useMapSolarsystems } from '@/map/api';
 import { show } from '@/routes/maps';
 import { TLifetimeStatus, TMassStatus, TShipSize, TSignature } from '@/types/models';
@@ -382,8 +384,10 @@ export function useTracking() {
         // Patch 14: combat mode never asks. The jump takes the next jump-order number with no
         // signature (sig IDs fill in when someone pastes a scan), so the scanner runs full speed.
         if (!gate_connected && is_combat.value) {
-            const alias = suggested_alias.value;
-            toast.info(`New system ${alias ? displayAlias(alias) : ''}`.trim(), { description: 'Rage Scanning: no prompt, numbered in jump order.' });
+            const rolled = jumpedNewStatic();
+            const alias = rolled ?? suggested_alias.value;
+            if (rolled) tellNewStatic(rolled);
+            else toast.info(`New system ${alias ? displayAlias(alias) : ''}`.trim(), { description: 'Rage Scanning: no prompt, numbered in jump order.' });
             handleSelectSignature({
                 signatureId: null,
                 alias,
@@ -404,6 +408,38 @@ export function useTracking() {
         // The dialog defers the tracking request until the scout picks a
         // signature, so following waits for that path instead.
         show_signature_modal.value = true;
+    }
+
+    /** 30 Dec: an unscanned hole jumped right after the static went, to its class: the new static's name. */
+    function jumpedNewStatic(): string | null {
+        const origin = origin_map_system.value;
+        if (!origin || existing_map_solarsystem.value || !map_user_settings.value.suggest_alias_enabled) return null;
+        return newStaticAlias({
+            system: origin,
+            targetClass: target_solarsystem.value?.class,
+            aliases: map_solarsystems.value.map((system) => system.alias),
+            ignoredAlias: page.props.map.bookmark_ignored_alias,
+        });
+    }
+
+    /** Says why it got the static's name, with a way back to the ordinary number. */
+    function tellNewStatic(alias: string): void {
+        const other = suggested_alias.value;
+        const targetId = target_solarsystem.value?.id;
+        const minutes = minutesWithoutStatic(origin_map_system.value?.id ?? 0) ?? 0;
+        toast.success(`New ${displayAlias(alias)}`, {
+            description: `The old static went ${minutes < 1 ? 'just now' : `${minutes} min ago`}, and this leads where it did.`,
+            duration: 20_000,
+            action: other
+                ? {
+                      label: `No, ${displayAlias(other)}`,
+                      onClick: () => {
+                          const system = map_solarsystems.value.find((candidate) => candidate.solarsystem_id === targetId);
+                          if (system) updateMapSolarsystem(system, { alias: other });
+                      },
+                  }
+                : undefined,
+        });
     }
 
     /**
@@ -462,14 +498,16 @@ export function useTracking() {
         // Patch 20: no signature known to be a wormhole (nothing pasted, or only unscanned sigs):
         // no prompt, nobody could tell which one it was. The sig fills in once it's identified.
         if (wormholes.length === 0) {
-            const alias = suggested_alias.value;
-            if (alias && !existing_map_solarsystem.value)
+            const rolled = jumpedNewStatic();
+            const alias = rolled ?? suggested_alias.value;
+            if (rolled) tellNewStatic(rolled);
+            else if (alias && !existing_map_solarsystem.value)
                 toast.info(`New system ${displayAlias(alias)}`, {
                     description: unidentified.length ? 'No signature here is known to be a wormhole yet, so none was linked.' : 'No scanned hole fits, so no signature was linked.',
                 });
             handleSelectSignature({
                 signatureId: null,
-                alias: suggested_alias.value,
+                alias,
                 lifetime: 'healthy',
                 massStatus: 'fresh',
                 shipSize: null,

@@ -28,7 +28,7 @@ use Throwable;
 final readonly class CollapseStaticAction
 {
     public function __construct(
-        private NewStaticAction $newStaticAction,
+        private StampChainAction $stampChainAction,
         private HideOldChainsAction $hideOldChainsAction,
         private MapBroadcaster $mapBroadcaster,
     ) {}
@@ -66,7 +66,7 @@ final readonly class CollapseStaticAction
             $base = mb_strtoupper(mb_trim((string) ($signature->alias ?? $far->alias ?? '')));
 
             if ($base !== '' && ! str_contains($base, ChainMemory::STAMP)) {
-                $this->newStaticAction->stampChain($rolling, $base, $far->created_at->utc()->format('Hi'));
+                $this->stampChainAction->handle((int) $rolling->map_id, $base, $far->created_at->utc()->format('Hi'), (int) $rolling->id);
             }
             // Keep our side's signature (the pipe's delete would take it with it).
             $signature?->update(['map_connection_id' => null]);

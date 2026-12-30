@@ -103,6 +103,32 @@ function handleResetNumbers() {
     );
 }
 
+/** 30 Dec: a side chain no longer linked to home that still has chain names (A, A01): they can go to the new hole. */
+const canFreeNames = computed(() => {
+    const store = tryUseMapStore();
+    const home = store?.meta.value?.home_solarsystem_id;
+    if (!store || home == null || !can_write.value || !/^([A-Z]|[A-Z0-9]*\d[A-Z0-9]*)$/i.test((map_solarsystem.alias ?? '').trim()) || map_solarsystem.combat_color) return false;
+    const seen = new Set([map_solarsystem.id]);
+    const queue = [map_solarsystem.id];
+    while (queue.length) {
+        const id = queue.shift()!;
+        if (store.systems.get(id)?.solarsystem_id === home) return false;
+        for (const connection of store.connections.values()) {
+            const next = connection.from_map_solarsystem_id === id ? connection.to_map_solarsystem_id : connection.to_map_solarsystem_id === id ? connection.from_map_solarsystem_id : null;
+            if (next === null || seen.has(next)) continue;
+            seen.add(next);
+            queue.push(next);
+        }
+    }
+    return true;
+});
+function handleFreeNames() {
+    const name = displayAlias(map_solarsystem.alias);
+    changeNames(map_solarsystem.id, { action: 'old-chain' }, `${name} marked as an old chain`, () =>
+        toast.success(`${name} is an old chain now`, { description: 'It stays on the map with its time behind the name. The new hole can have the plain name.' }),
+    );
+}
+
 function handleRemoveFromMap() {
     deleteMapSolarsystem(map_solarsystem);
 }
@@ -314,6 +340,10 @@ const inbound = computed(() => {
             {{ isRally ? 'Clear Rally Point' : 'Set as Rally Point' }}
         </ContextMenuItem>
 
+        <ContextMenuItem v-if="canFreeNames" @select="handleFreeNames" title="This chain isn't linked to home any more: Alpha becomes Alpha~1505 (and A0, A01…), so the new hole can be Alpha">
+            <ListRestart class="size-4" />
+            Old chain: free its names
+        </ContextMenuItem>
         <ContextMenuItem v-if="can_write && map_solarsystem.hole_slot_high" @select="handleResetNumbers" title="Forget the hole numbers this system handed out: its next holes start again from the lowest free number">
             <ListRestart class="size-4" />
             Reset hole numbers

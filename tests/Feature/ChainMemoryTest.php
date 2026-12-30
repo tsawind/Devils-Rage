@@ -339,6 +339,47 @@ it('patch 37: Disconnect (keep as side chain) leaves the chain beyond on the map
         ->and(MapSolarsystem::query()->whereKey([$daisy->id, $alpha->id, $a1->id])->count())->toBe(3);
 });
 
+it('30 Dec: a chain kept as a side chain gives its names to the next hole, and stays', function () {
+    ['map' => $map, 'daisy' => $daisy, 'alpha' => $alpha, 'a1' => $a1, 'daisy_alpha' => $daisy_alpha] = chainMap();
+    $hole = Signature::factory()->create(['map_solarsystem_id' => $a1->id, 'signature_id' => 'QRS-222', 'alias' => 'A12', 'map_connection_id' => null]);
+    $elsewhere = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000008, -1.0, 'wormhole'), 'alias' => 'A2', 'pinned' => false]);
+    MapConnection::factory()->create(['map_id' => $map->id, 'from_map_solarsystem_id' => $daisy->id, 'to_map_solarsystem_id' => $elsewhere->id]);
+
+    app(App\Actions\MapConnections\DeleteMapConnectionAction::class)->handle($daisy_alpha, keepChain: true);
+
+    expect($alpha->fresh()->alias)->toBe('A~1958')
+        ->and($a1->fresh()->alias)->toBe('A1~1958')
+        ->and($hole->fresh()->alias)->toBe('A12~1958')
+        ->and($daisy->fresh()->alias)->toBe('Daisy')
+        // Still hangs off home: not part of what was cut off.
+        ->and($elsewhere->fresh()->alias)->toBe('A2');
+
+    // Kept on purpose: the cleanup leaves it, with nobody in it.
+    expect(app(HideOldChainsAction::class)->handle($map))->toBe([])
+        ->and(MapSolarsystem::query()->find($alpha->id))->not->toBeNull();
+});
+
+it('30 Dec: a name somebody made up stays when its pipe is disconnected', function () {
+    ['alpha' => $alpha, 'a1' => $a1, 'daisy_alpha' => $daisy_alpha] = chainMap();
+    $alpha->update(['alias' => 'Bear']);
+
+    app(App\Actions\MapConnections\DeleteMapConnectionAction::class)->handle($daisy_alpha, keepChain: true);
+
+    expect($alpha->fresh()->alias)->toBe('Bear');
+});
+
+it('30 Dec: a side chain cut off earlier can still give its names up, one linked to home cannot', function () {
+    ['alpha' => $alpha, 'a1' => $a1, 'daisy_alpha' => $daisy_alpha] = chainMap();
+    $names = app(App\Actions\MapSolarsystem\MapNamesAction::class);
+
+    expect(fn () => $names->oldChain($a1->fresh()))->toThrow(Illuminate\Validation\ValidationException::class);
+    $daisy_alpha->delete();
+    $names->oldChain($a1->fresh());
+
+    expect($alpha->fresh()->alias)->toBe('A~1958')
+        ->and($a1->fresh()->alias)->toBe('A1~1958');
+});
+
 it('patch 37: deleting a pipe that still leaves another way home takes nothing off', function () {
     ['map' => $map, 'daisy' => $daisy, 'alpha' => $alpha, 'a1' => $a1, 'alpha_a1' => $alpha_a1] = chainMap();
     MapConnection::factory()->create(['map_id' => $map->id, 'from_map_solarsystem_id' => $daisy->id, 'to_map_solarsystem_id' => $a1->id]);
