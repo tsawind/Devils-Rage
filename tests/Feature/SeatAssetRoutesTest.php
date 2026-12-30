@@ -78,6 +78,20 @@ it('tells SeAT the jumps from home, the nearest exit and trade hub for each asse
     expect($response->json('systems'))->not->toHaveKey('99');
 });
 
+it('names an exit as the map does', function () {
+    [$map, , $character, , $exit, $neighbour] = assetRoutesWorld();
+    $ask = fn () => getJson(route('seat-api.asset-routes', ['characters' => (string) $character->id, 'home' => 'J145735', 'systems' => "$neighbour"]), ['X-DR-Key' => ASSET_ROUTES_KEY])->assertSuccessful();
+    MapSolarsystem::query()->where('map_id', $map->id)->where('solarsystem_id', $exit)->sole()->update(['alias' => null]);
+    $ask()->assertJsonPath("systems.$neighbour.exit.alias", null);
+
+    MapSolarsystem::query()->where('map_id', $map->id)->where('solarsystem_id', $exit)->sole()->update(['alias' => 'B30']);
+    $ask()->assertJsonPath("systems.$neighbour.exit.alias", 'B30')->assertJsonPath("systems.$neighbour.exit.id", $exit)
+        ->assertJsonPath('exit_list.0.alias', 'B30')->assertJsonPath('exit_list.0.from_home', 1);
+
+    MapSolarsystem::query()->where('map_id', $map->id)->where('solarsystem_id', $exit)->sole()->update(['alias' => 'B']);
+    $ask()->assertJsonPath('exit_list.0.alias', 'Bravo');
+});
+
 it('gives no routes for characters the mapper doesn\'t know', function () {
     assetRoutesWorld();
 

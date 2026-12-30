@@ -11,6 +11,7 @@ use App\Models\Map;
 use App\Models\MapSolarsystem;
 use App\Models\Solarsystem;
 use App\Models\User;
+use App\Services\Discord\ChainWayDescriber;
 use App\Services\Routing\MapProximityPathfinder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,7 +35,7 @@ final class SeatAssetRoutesController extends Controller
 
     private const int MAX_JUMPS = 60;
 
-    public function __construct(private readonly MapProximityPathfinder $pathfinder) {}
+    public function __construct(private readonly MapProximityPathfinder $pathfinder, private readonly ChainWayDescriber $chain) {}
 
     public function routes(Request $request): JsonResponse
     {
@@ -46,6 +47,7 @@ final class SeatAssetRoutesController extends Controller
 
         $fromHome = [];
         $exits = [];
+        $aliases = [];
         if ($home !== null && $maps !== []) {
             $edges = [];
             foreach ($maps as $map) {
@@ -55,6 +57,7 @@ final class SeatAssetRoutesController extends Controller
             $exits = Solarsystem::query()
                 ->whereIn('id', MapSolarsystem::query()->whereIn('map_id', array_map(fn (Map $m): int => $m->id, $maps))->pluck('solarsystem_id'))
                 ->where('type', 'eve')->pluck('name', 'id')->all();
+            $aliases = $this->aliases($maps, array_map(intval(...), array_keys($exits)));
         }
         // Gate jumps from each exit (the chain changes, so a short cache) and each hub (gates don't).
         $exitJumps = [];
@@ -76,7 +79,7 @@ final class SeatAssetRoutesController extends Controller
             $exit = null;
             foreach ($exitJumps as $exitId => $reach) {
                 if (isset($reach[$systemId]) && ($exit === null || $reach[$systemId] < $exit['jumps'])) {
-                    $exit = ['name' => (string) $exits[$exitId], 'jumps' => (int) $reach[$systemId]];
+                    $exit = ['id' => (int) $exitId, 'name' => (string) $exits[$exitId], 'alias' => $aliases[$exitId] ?? null, 'jumps' => (int) $reach[$systemId]];
                 }
             }
             $hub = null;
@@ -99,10 +102,31 @@ final class SeatAssetRoutesController extends Controller
             'home' => $home?->name,
             'maps' => array_map(fn (Map $m): string => (string) $m->name, $maps),
             'exits' => array_values($exits),
+            // 29 Dec (Tsa: "make the route more clear, i.e. Channace is B30"): with their map names.
+            'exit_list' => array_map(fn (int $id): array => ['id' => $id, 'name' => (string) $exits[$id], 'alias' => $aliases[$id] ?? null, 'from_home' => $fromHome[$id] ?? null], array_map(intval(...), array_keys($exits))),
             'systems' => $out,
             'watches' => $this->watches($user, $maps),
             'discord' => $user?->discordAccount !== null,
         ]);
+    }
+
+    /**
+     * What the map calls each of these systems ("B30", "Bravo"); left out when it has no name there.
+     *
+     * @param  list<Map>  $maps
+     * @param  list<int>  $solarsystemIds
+     * @return array<int, string>
+     */
+    private function aliases(array $maps, array $solarsystemIds): array
+    {
+        $names = [];
+        $placed = MapSolarsystem::query()->whereIn('map_id', array_map(fn (Map $map): int => $map->id, $maps))->whereIn('solarsystem_id', $solarsystemIds)
+            ->whereNotNull('alias')->where('alias', '!=', '')->with('solarsystem:id,name')->orderBy('map_id')->get();
+        foreach ($placed as $system) {
+            $names[(int) $system->solarsystem_id] ??= $this->chain->name($system);
+        }
+
+        return $names;
     }
 
     /** Set (on=1) or clear one system's Discord watch on the home map. */

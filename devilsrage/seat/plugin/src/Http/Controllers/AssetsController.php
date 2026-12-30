@@ -391,6 +391,8 @@ class AssetsController extends Controller
                 'alpha' => $skilled->has($id) ? $alphas->has($id) : null,
                 'ship_item_id' => (int) ($ship->ship_item_id ?? 0),
                 'corp' => (string) ($corpNames[$corpOf[$id] ?? 0] ?? ''),
+                // EVE's own corporations have numbers from 1,000,000 up to 2,000,000.
+                'corp_npc' => ($corpOf[$id] ?? 0) >= 1_000_000 && ($corpOf[$id] ?? 0) < 2_000_000,
                 'account' => ($a = $accounts->get($id)?->account) ? ['id' => (int) $a->id, 'number' => (int) $a->position, 'name' => (string) $a->nickname, 'omega_until' => $a->omega_until] : null,
                 // Roles ticked on Your accounts: HD / Coffins / Can coffin, and the corp's Main / Second / Third.
                 'roles' => $accounts->get($id)?->launchGroups->pluck('key')->filter()->values()->all() ?? [],
@@ -545,7 +547,7 @@ class AssetsController extends Controller
             'clones' => $clones,
             'plans' => $plans,
             'places' => $places,
-            'mapper' => $routes === null ? null : ['maps' => $routes['maps'] ?? [], 'exits' => $routes['exits'] ?? [], 'discord' => (bool) ($routes['discord'] ?? false)],
+            'mapper' => $routes === null ? null : ['maps' => $routes['maps'] ?? [], 'exits' => $routes['exits'] ?? [], 'exit_list' => $routes['exit_list'] ?? [], 'discord' => (bool) ($routes['discord'] ?? false)],
             // Highest value first; 24 Dec: 8,000 left out half of a big pilot's stacks.
             'items' => array_slice($items, 0, 30000),
             'count' => count($items),
@@ -606,6 +608,30 @@ class AssetsController extends Controller
         }
 
         return response()->json(['watches' => $answer['watches'] ?? [], 'message' => $data['on'] ? 'The bot DMs you when an exit opens near there.' : 'Alert off.']);
+    }
+
+    /**
+     * 29 Dec: set destination for the signed-in member's own characters (never the member an admin
+     * is viewing as). Without systems: who's online and may.
+     */
+    public function waypoint(Request $request, MapperRoutes $mapper): JsonResponse
+    {
+        $data = $request->validate([
+            'pilots' => 'nullable|array|max:50',
+            'pilots.*' => 'integer|min:1',
+            'systems' => 'nullable|array|max:5',
+            'systems.*' => 'integer|min:1',
+            'add' => 'nullable|boolean',
+        ]);
+        $answer = $mapper->waypoint(array_map('intval', auth()->user()->associatedCharacterIds()), array_map('intval', $data['pilots'] ?? []), array_map('intval', $data['systems'] ?? []), (bool) ($data['add'] ?? false));
+        if ($answer === null) {
+            return response()->json(['message' => 'The mapper couldn\'t be asked. Try again in a minute.'], 503);
+        }
+        if (isset($answer['error'])) {
+            return response()->json(['message' => $answer['error']], 422);
+        }
+
+        return response()->json($answer);
     }
 
     /** Set or clear a plan: scope "corp" (War / Being evicted, directors) or "me" (Vacation). */

@@ -107,6 +107,7 @@ Route::get('seat-api/characters', [SeatCharactersController::class, 'index'])->m
 // 18 Dec: the app's Assets page (through SeAT): routes from home and per-system Discord watches.
 Route::get('seat-api/asset-routes', [\App\Http\Controllers\Seat\SeatAssetRoutesController::class, 'routes'])->middleware('throttle:120,1')->name('seat-api.asset-routes');
 Route::post('seat-api/asset-watch', [\App\Http\Controllers\Seat\SeatAssetRoutesController::class, 'watch'])->middleware('throttle:120,1')->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('seat-api.asset-watch');
+Route::post('seat-api/asset-waypoint', [\App\Http\Controllers\Seat\SeatAssetWaypointController::class, 'store'])->middleware('throttle:120,1')->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('seat-api.asset-waypoint');
 
 Route::middleware('auth')->group(function () {
     // Patch 49: "add to the mapper" from SeAT's My accounts, back to SeAT afterwards.
