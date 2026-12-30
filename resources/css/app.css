@@ -391,3 +391,19 @@ html:not(.dark) .map-fullscreen-bg .bg-background {
     background-color: var(--color-card) !important;
     backdrop-filter: none;
 }
+
+/*
+ * 29 Dec: a window without the focus (you're in EVE): what pulses without end runs once and then
+ * stands still, so the browser stops drawing (lib/calm.ts).
+ */
+html.calm *,
+html.calm *::before,
+html.calm *::after {
+    animation-iteration-count: 1 !important;
+}
+html.calm .rage-vignette {
+    opacity: 0.7;
+}
+html.calm .rage-pipe {
+    stroke-opacity: 0.35;
+}

@@ -31,7 +31,7 @@ function onHover(hovered: boolean): void {
     emit('hover', hovered);
 }
 
-const now = useNow();
+const now = useNow({ interval: 15_000 });
 
 const time_ago = computed(() => {
     const days_ago = differenceInDays(now.value, new UTCDate(killmail.time));

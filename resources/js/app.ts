@@ -6,6 +6,7 @@ import { isPWA } from './composables/useOnClient';
 import { initializeRouting } from './composables/useRoutingWorker';
 import { preloadSovereigntyData } from './composables/useSovereigntyData';
 import { preloadStaticData } from './composables/useStaticData';
+import { followFocus } from './lib/calm';
 import { initServerReconnect } from './lib/serverReconnect';
 import { tellAppKnownCharacters } from './lib/desktopApp';
 import { driverFromUrl, driverHeaders, initDriver, initSolo } from './lib/windowDriver';
@@ -73,3 +74,5 @@ if (driver !== null && driver !== login) {
 }
 
 initializeTheme();
+// 29 Dec: no endless pulses while you're in EVE.
+followFocus(window);
