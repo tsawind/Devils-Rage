@@ -37,6 +37,7 @@ final class PiOptions
      * restarts a week, note].
      */
     public const CHOICES = [
+        'fortnight' => ['Every 2 weeks (14 d program)', 336, 0.5, 'Half the logins. Heads are at their biggest: on a small hotspot they overlap and make less than shown, so spread them out.'],
         'weekly' => ['Weekly 6 d 20 h (today)', 164, 1.0, 'One login a week, one-click Restart Extraction.'],
         'safety' => ['Long 8 d 6 h program, restarted weekly', 168, 1.0, 'Same login a week, but it keeps going about 30 h more if someone misses it. Restarting early is stop, start, Submit per extractor.'],
         'four' => ['Every 4 days (4 d 3 h program)', 99, 168 / 99, 'Shorter heads can sit tighter on the hotspot: often more than shown.'],
@@ -98,7 +99,7 @@ final class PiOptions
      * Add the options of several planets together (a pilot, an account or a launch group).
      *
      * @param  list<list<array<string, mixed>>>  $planets  forPlanet() results
-     * @return list<array{key: string, title: string, note: string, planets: int, logins: float, isk_week: float, effort_hours: float, extra_isk_per_hour: float|null, needs_more: int, m3_week: float}>
+     * @return list<array{key: string, title: string, note: string, planets: int, logins: float, isk_week: float, effort_hours: float, extra_isk_per_hour: float|null, saves_hours: float|null, costs_isk: float|null, needs_more: int, m3_week: float}>
      */
     public static function total(array $planets): array
     {
@@ -133,6 +134,8 @@ final class PiOptions
                 'isk_week' => $isk,
                 'effort_hours' => $effort,
                 'extra_isk_per_hour' => null,
+                'saves_hours' => null,
+                'costs_isk' => null,
                 'needs_more' => $needs,
                 'm3_week' => $m3,
             ];
@@ -143,6 +146,10 @@ final class PiOptions
             $extraHours = $row['effort_hours'] - $base['effort_hours'];
             if ($key !== 'weekly' && $extraHours > 0.01) {
                 $row['extra_isk_per_hour'] = ($row['isk_week'] - $base['isk_week']) / $extraHours;
+            } elseif ($extraHours < -0.01) {
+                // 30 Dec: less work than weekly: what the time saved costs.
+                $row['saves_hours'] = -$extraHours;
+                $row['costs_isk'] = max(0.0, $base['isk_week'] - $row['isk_week']);
             }
         }
         unset($row);

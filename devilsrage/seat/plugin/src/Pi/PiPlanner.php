@@ -289,6 +289,14 @@ final class PiPlanner
 
                 continue;
             }
+            // 30 Dec: a character on weekly programs next to a run on 14-day ones has its own rhythm:
+            // it can't last until that reset however it's restarted.
+            $longest = max([0, ...array_merge([], ...array_map(fn (array $p): array => array_values($p['planet']['program_lengths'] ?? []), $entry['infos']))]);
+            if ($longest > 0 && $longest < 0.75 * ($reset - $this->now)) {
+                $keep[] = $entry;
+
+                continue;
+            }
             if ($gap <= self::ALIGN_HOURS) {
                 $entry['align'] = ['kind' => 'later', 'hours' => (int) round($gap)];
                 $keep[] = $entry;

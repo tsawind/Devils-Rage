@@ -15,7 +15,8 @@ function check(string $what, bool $ok): void { global $fails; echo ($ok ? "ok   
 $lines = [['qty' => 14658, 'cycle' => 7200, 'heads' => 6], ['qty' => 9000, 'cycle' => 7200, 'heads' => 6]];
 $opts = PiOptions::forPlanet($lines, ['basic' => 4, 'advanced' => 2], 7200.0);
 $by = array_column($opts, null, 'key');
-check('five options', count($opts) === 5);
+check('six options, laziest first', count($opts) === 6 && $opts[0]['key'] === 'fortnight');
+check('two weeks: half the logins, less a week', $by['fortnight']['logins'] === 0.5 && $by['fortnight']['p2_week'] < $by['weekly']['p2_week'] && $by['fortnight']['p2_week'] > 0.5 * $by['weekly']['p2_week']);
 check('shorter restarts make more per hour', $by['daily']['raw'][0] > $by['two']['raw'][0] && $by['two']['raw'][0] > $by['four']['raw'][0] && $by['four']['raw'][0] > $by['weekly']['raw'][0]);
 check('more P2 a week when restarted more often', $by['daily']['p2_week'] > $by['weekly']['p2_week']);
 check('the smaller line sets the P2 pace', $by['weekly']['p2_week'] === (int) round($by['weekly']['raw'][1] / 6000 * 5 * 168));
@@ -28,6 +29,7 @@ $total = array_column(PiOptions::total([$opts, $opts]), null, 'key');
 check('totals add planets', abs($total['weekly']['isk_week'] - 2 * $by['weekly']['isk_week']) < 1 && $total['weekly']['planets'] === 2);
 check('effort grows with logins', $total['daily']['effort_hours'] > $total['weekly']['effort_hours']);
 check('extra ISK per hour only for the non-weekly', $total['weekly']['extra_isk_per_hour'] === null && $total['daily']['extra_isk_per_hour'] > 0);
+check('two weeks says what the time saved costs', $total['fortnight']['saves_hours'] > 0 && abs($total['fortnight']['costs_isk'] - ($total['weekly']['isk_week'] - $total['fortnight']['isk_week'])) < 1 && $total['fortnight']['extra_isk_per_hour'] === null && $total['daily']['saves_hours'] === null);
 check('no planets, no totals', PiOptions::total([]) === []);
 
 // ---- Map: spots and pairs.

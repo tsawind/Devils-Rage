@@ -41,6 +41,9 @@
             $html = '';
             foreach ($rows as $r) {
                 $rate = $r['extra_isk_per_hour'] === null ? '—' : $isk($r['extra_isk_per_hour']).' / h';
+                if ($r['saves_hours'] !== null) {
+                    $rate = 'saves '.number_format($r['saves_hours'], 1).' h, costs '.$isk($r['costs_isk']);
+                }
                 $needs = $r['needs_more'] > 0 ? $r['needs_more'].' planet'.($r['needs_more'] === 1 ? '' : 's').' would make more raw than '.($r['needs_more'] === 1 ? 'its' : 'their').' factories take' : 'fits the factories you have';
                 $html .= '<tr class="'.($r['key'] === 'weekly' ? 'today' : '').'">'
                     .'<td><b>'.e($r['title']).'</b><div class="opt-note">'.e($r['note']).'</div></td>'
