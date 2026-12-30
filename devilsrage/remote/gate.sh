@@ -487,6 +487,34 @@ for name in ("APP_KEY", "HOST", "PORT", "SCHEME"):
             }
         ' 2>&1 | sed -E 's/[A-Za-z0-9_+\/=-]{32,}/[masked]/g' | cut -c1-260
         ;;
+    seat-fits-check)
+        # 29 Dec: why the Fleet window says "hull only": what the mapper gets when it asks SeAT for a
+        # pilot's assets, and what SeAT noted about it. Statuses, counts and times only (public log).
+        cd "$STACK"
+        "${C[@]}" exec -T app php artisan tinker --execute='
+            $url = rtrim((string) config("services.seat.url"), "/");
+            echo "set up: ", App\Services\Seat\SeatMains::configured() ? "yes" : "no", ", over ", parse_url($url, PHP_URL_SCHEME), ", mains synced ", ($t = Cache::get(App\Services\Seat\SeatMains::SYNCED_KEY)) ? round((time() - $t) / 60)." min ago" : "not lately", PHP_EOL;
+            foreach (["users", "character/assets/1793390976", "character/assets/94414687"] as $path) {
+                $at = microtime(true);
+                try {
+                    $r = Http::timeout(20)->acceptJson()->withHeaders(["X-Token" => (string) config("services.seat.token")])->get($url."/api/v2/".$path);
+                    echo $path, ": ", $r->status(), " in ", round((microtime(true) - $at) * 1000), " ms, rows ", count((array) $r->json("data")), ", pages ", $r->json("meta.last_page") ?? "?", ", left this minute ", $r->header("X-RateLimit-Remaining") ?: "?", $r->successful() ? "" : ", says ".mb_substr(preg_replace("/\\s+/", " ", strip_tags($r->body())), 0, 80), PHP_EOL;
+                } catch (Throwable $e) {
+                    echo $path, ": ", $e::class, " after ", round((microtime(true) - $at) * 1000), " ms", PHP_EOL;
+                }
+            }
+            echo "profiles by source: ", json_encode(App\Models\ShipProfile::query()->selectRaw("source, count(*) n, max(updated_at) newest")->groupBy("source")->get()->toArray()), PHP_EOL;
+        ' 2>&1 | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/[address]/g' | cut -c1-500
+        cd "$HOME/seat-docker"
+        docker compose exec -T front php artisan tinker --execute='
+            foreach (DB::table("api_tokens")->get() as $t) {
+                $log = DB::table("api_token_logs")->where("api_token_id", $t->id)->latest("created_at");
+                $last = (clone $log)->first();
+                echo "token ", $t->id, ": any address ", $t->allowed_src === "0.0.0.0" ? "yes" : "no", ", last use ", $last->created_at ?? "never", " ", $last->action ?? "", ", from the allowed address ", $last && $last->src_ip === $t->allowed_src ? "yes" : "no", PHP_EOL;
+                foreach ((clone $log)->where("created_at", ">=", now()->subHours(12))->get(["action", "created_at", "src_ip"])->groupBy(fn ($r) => substr($r->created_at, 0, 13)." ".$r->action." address ".substr(md5($r->src_ip), 0, 4)) as $k => $rows) { echo "   ", $k, ": ", $rows->count(), PHP_EOL; }
+            }
+        ' 2>&1 | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/[address]/g' | cut -c1-300
+        ;;
     mapper-migrations)
         # The newest migrations and whether they ran.
         cd "$STACK" && "${C[@]}" exec -T app php artisan migrate:status 2>&1 | tail -n 6 | cut -c1-160
