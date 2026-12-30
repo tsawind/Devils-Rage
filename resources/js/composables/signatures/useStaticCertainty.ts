@@ -127,7 +127,8 @@ export function certaintyInputFor(store: MapStore, system: TMapSolarsystem) {
     for (const connection of store.connections.values()) {
         const ends = [connection.from_map_solarsystem_id, connection.to_map_solarsystem_id];
         if (!ends.includes(system.id)) continue;
-        const thisSide = (connection.signatures ?? []).find((signature) => signature.map_solarsystem_id === system.id) ?? null;
+        const here = (connection.signatures ?? []).filter((signature) => signature.map_solarsystem_id === system.id);
+        const thisSide = here.find((signature) => signature.is_static) ?? here[0] ?? null;
         const farSide = (connection.signatures ?? []).find((signature) => signature.map_solarsystem_id !== system.id) ?? null;
         const otherId = ends[0] === system.id ? ends[1] : ends[0];
         const leadsTo = classCode(store.systems.get(otherId)?.solarsystem.class ?? null);

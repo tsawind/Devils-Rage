@@ -448,7 +448,9 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
 
     // Patch 13: the hole you came through already has its signature on this
     // side, so the way back is known: don't ask about other unlinked connections.
-    const return_known = Boolean(jump && connections.value.some((connection) => connection.target.solarsystem_id === jump.fromSolarsystemId && namedHere(connection)));
+    // 30 Dec: with two holes to that system, both have to be known.
+    const waysBack = jump ? connections.value.filter((connection) => connection.type !== 'stargate' && connection.target.solarsystem_id === jump.fromSolarsystemId) : [];
+    const return_known = waysBack.length > 0 && waysBack.every(namedHere);
 
     // Patch 42g: the return hole is already linked: this paste copies its way back (the better one).
     if (return_known && jump && heldWayBack.value && !heldWayBack.value.alt) {

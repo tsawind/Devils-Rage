@@ -7,6 +7,7 @@ import { usePath } from '@/composables/usePath';
 import usePermission from '@/composables/usePermission';
 import { useRallyRoute } from '@/composables/useRallyRoute';
 import StaticCertainDialog from '@/components/signatures/StaticCertainDialog.vue';
+import SecondHoleDialog from '@/components/signatures/SecondHoleDialog.vue';
 import StaticConfirmDialog from '@/components/signatures/StaticConfirmDialog.vue';
 import LoopDialog from '@/components/signatures/LoopDialog.vue';
 import MapRenameDialog from '@/map/components/overlays/MapRenameDialog.vue';
@@ -364,6 +365,7 @@ whenever(Delete, () => {
     <ClearSideChainsDialog />
     <StaticCertainDialog />
     <StaticConfirmDialog />
+    <SecondHoleDialog />
     <LoopDialog />
     <MapRenameDialog />
     </template>

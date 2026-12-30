@@ -359,10 +359,12 @@ final readonly class StoreTrackingAction
         TrackingData $data,
     ): bool {
 
-        $connection = MapConnection::query()->connectsSolarsystemsInMap($origin->map_id, $origin->solarsystem_id, $to_solarsystem->id)
-            ->first();
+        $connections = MapConnection::query()->connectsSolarsystemsInMap($origin->map_id, $origin->solarsystem_id, $to_solarsystem->id)
+            ->with('signatures:id,map_connection_id,map_solarsystem_id,signature_id')
+            ->orderBy('id')
+            ->get();
 
-        if (! $connection instanceof MapConnection) {
+        if ($connections->isEmpty()) {
             return false;
         }
 
@@ -370,6 +372,22 @@ final readonly class StoreTrackingAction
 
         if (! $signature instanceof Signature) {
             return true;
+        }
+
+        // The pipe this hole has already, else one whose hole on this side isn't known yet.
+        $others = fn (MapConnection $connection) => $connection->signatures
+            ->where('map_solarsystem_id', $origin->id)
+            ->where('id', '!=', $signature->id)
+            ->whereNotNull('signature_id');
+        $own = $connections->firstWhere('id', $signature->map_connection_id);
+        if ($own instanceof MapConnection && $others($own)->isEmpty()) {
+            return true;
+        }
+        $connection = $connections->first(fn (MapConnection $candidate): bool => $others($candidate)->isEmpty());
+        // 30 Dec: every pipe between them belongs to another hole: this is a second hole to the same
+        // system (Tsa: UEF, the static, and LYT both go to B-1UJC). It gets a pipe of its own.
+        if (! $connection instanceof MapConnection) {
+            return false;
         }
 
         $update_payload = ['map_connection_id' => $connection->id];

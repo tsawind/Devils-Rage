@@ -27,6 +27,8 @@ import CountdownBar from '@/components/combat/CountdownBar.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useCombat } from '@/composables/combat/useCombat';
 import { usePopupCountdown } from '@/composables/combat/usePopupCountdown';
+import { secondHole } from '@/composables/signatures/secondHole';
+import { createTracking } from '@/map/actions/createTracking';
 import { followStatic, requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { useMapUserSettings } from '@/composables/useMapUserSettings';
 import usePermission from '@/composables/usePermission';
@@ -736,6 +738,26 @@ function nextFreeNumber(): string | null {
 }
 
 function handleMapConnectionChange(value: AcceptableValue) {
+    // 30 Dec: another hole here has that pipe: a second hole to the same system, or a new ID?
+    const connection = value === null ? null : ([...unconnected_connections, ...connected_connections].find((candidate) => candidate.id === value) ?? null);
+    const other = (connection?.signatures ?? []).find((candidate) => candidate.map_solarsystem_id === selected_map_solarsystem.id && candidate.id !== signature.id && candidate.signature_id);
+    if (connection && other) {
+        secondHole.value = {
+            hole: signature.signature_id?.slice(0, 3) ?? 'this hole',
+            other: other.signature_id!.slice(0, 3),
+            where: displayAlias(connection.target.alias) || connection.target.solarsystem.name,
+            same: () => {
+                handleChange({ map_connection_id: value as number });
+                recheckStatic();
+            },
+            second: () =>
+                createTracking(selected_map_solarsystem.id, connection.target.solarsystem_id, { signature_id: signature.id, alias: signature.alias ?? planned_alias ?? null }, () => {
+                    toast.success(`${signature.signature_id ?? 'The hole'} is a second hole to ${displayAlias(connection.target.alias) || connection.target.solarsystem.name}`);
+                    recheckStatic();
+                }),
+        };
+        return;
+    }
     handleChange({ map_connection_id: value as number | null });
     recheckStatic();
 }

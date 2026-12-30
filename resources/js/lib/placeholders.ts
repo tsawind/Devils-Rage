@@ -272,7 +272,9 @@ function expectedStatics(
         let wayBack: { thisSideType: string | null; farSideType: string | null; leadsTo: string | null; signatureId: number | null } | null = null;
         const parentId = context.parentOf.get(system.id) ?? null;
         for (const connection of touching) {
-            const thisSide = (connection.signatures ?? []).find((signature) => signature.map_solarsystem_id === system.id) ?? null;
+            // 30 Dec: two holes linked to one pipe: the static counts, not whichever comes first.
+            const here = (connection.signatures ?? []).filter((signature) => signature.map_solarsystem_id === system.id);
+            const thisSide = here.find((signature) => signature.is_static) ?? here[0] ?? null;
             const farSide = (connection.signatures ?? []).find((signature) => signature.map_solarsystem_id !== system.id) ?? null;
             const otherId = connection.from_map_solarsystem_id === system.id ? connection.to_map_solarsystem_id : connection.from_map_solarsystem_id;
             // The hole leads on to a system named for the static's slot: that's the static.
