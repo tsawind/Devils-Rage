@@ -1,3 +1,4 @@
+import { followFocus } from '@/lib/calm';
 import { appPopOutIds, appSignal, appWriteClipboard, inDesktopApp } from '@/lib/desktopApp';
 import { ref, shallowRef } from 'vue';
 
@@ -69,6 +70,7 @@ export async function openPopOut(characterId: number, name: string, color: strin
     const signatures = Math.round(490 * zoom) + 18;
     const opened = await pip.requestWindow({ width: mapOpen ? signatures + 488 : signatures, height: 440 });
     copyStyles(opened);
+    followFocus(opened);
     opened.document.title = `${name} · scanner`;
     opened.addEventListener('pagehide', () => {
         popOutWindow.value = null;
