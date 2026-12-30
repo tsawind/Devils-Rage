@@ -34,7 +34,7 @@ function fitWorld(): array
     Type::query()->create(['id' => 12017, 'name' => 'Devoter', 'group_id' => 894, 'mass' => 16_200_000]);
     Type::query()->create(['id' => 6005, 'name' => '100MN Y-S8 Compact Afterburner', 'group_id' => 46, 'mass' => 0]);
     Type::query()->create(['id' => 34306, 'name' => 'Medium Higgs Anchor I', 'group_id' => 1308, 'mass' => 0]);
-    Attribute::query()->firstOrCreate(['id' => 796], ['name' => 'massAddition']);
+    Attribute::query()->firstOrCreate(['id' => 796], ['name' => 'massAddition', 'display_name' => 'Mass Addition', 'description' => '']);
     TypeAttribute::query()->create(['type_id' => 6005, 'attribute_id' => 796, 'value' => 50_000_000]);
 
     $map = Map::factory()->create();
@@ -67,7 +67,7 @@ it('reads one ship from SeAT, and asks again soon while SeAT has not seen it', f
 
 it('keeps the fit it read from a ship when SeAT cannot tell for a while', function () {
     [$user, $map] = fitWorld();
-    App\Models\CharacterStatus::query()->create(['character_id' => $user->characters()->value('id'), 'ship_type_id' => 12017, 'ship_item_id' => 555, 'is_online' => true]);
+    App\Models\CharacterStatus::query()->updateOrCreate(['character_id' => $user->characters()->value('id')], ['ship_type_id' => 12017, 'ship_item_id' => 555, 'is_online' => true]);
     $id = (int) $user->characters()->value('id');
     ShipProfile::query()->create(['character_id' => $id, 'ship_type_id' => 12017, 'ship_item_id' => 555, 'cold_mass' => 32_400_000, 'hot_mass' => 132_400_000, 'higgs' => true, 'source' => 'seat']);
     Http::fake(['https://seat.test/*' => Http::response('', 503)]);

@@ -94,11 +94,16 @@ let askAgain: ReturnType<typeof setTimeout> | undefined;
 export function useShipProfiles(mapSlug: string) {
     /** Read the fits SeAT knows for these pilots (the server asks SeAT at most hourly per pilot). */
     async function refresh(members: { character_id: number; ship_type_id: number }[], force = false, again = 0): Promise<void> {
-        const asked = members.map((member) => key(member.character_id, member.ship_type_id)).sort().join(',');
+        const asked = members
+            .map((member) => key(member.character_id, member.ship_type_id))
+            .sort()
+            .join(',');
         if (!members.length || (!force && asked === lastAsked)) return;
         lastAsked = asked;
         clearTimeout(askAgain);
-        const body = await jsonFetch<{ profiles: TShipProfile[] }>(ShipProfileController.refresh(mapSlug).url, 'POST', { members: members.slice(0, 100) });
+        const body = await jsonFetch<{ profiles: TShipProfile[] }>(ShipProfileController.refresh(mapSlug).url, 'POST', {
+            members: members.slice(0, 100),
+        });
         store(body?.profiles);
         const missing = members.some((member) => profileFor(member.character_id, member.ship_type_id)?.source === 'hull');
         if (missing && again < ASK_AGAIN_TIMES && asked === lastAsked) {
