@@ -31,6 +31,9 @@ use Throwable;
  */
 final class ShipProfileController extends Controller
 {
+    /** How soon a ship SeAT couldn't tell about is asked for again. */
+    private const int UNKNOWN_FIT_MINUTES = 3;
+
     public function index(Request $request, Map $map): JsonResponse
     {
         Gate::authorize('view', $map);
@@ -92,7 +95,8 @@ final class ShipProfileController extends Controller
     }
 
     /**
-     * Read the fits SeAT knows for these pilots' current hulls (an hour at most per pilot).
+     * Read the fits SeAT knows for these pilots' current hulls (once an hour per ship; a ship SeAT
+     * hasn't seen yet is asked for again after a few minutes).
      */
     public function refresh(Request $request, Map $map, SeatFits $seatFits, Esi $esi, PilotJumpSkills $pilotJumpSkills): JsonResponse
     {
@@ -120,49 +124,62 @@ final class ShipProfileController extends Controller
             }
 
             // Patch 53: read again for another ship of the same type (a new hull after a loss).
-            Cache::remember(sprintf('ship-profile-read:v3:%d:%d:%s', $characterId, $shipTypeId, $flying ?? '-'), now()->addHour(), function () use ($characterId, $shipTypeId, $flying, $seatFits, $esi, $pilotJumpSkills): bool {
-                $itemId = $this->shipItemId($characterId, $shipTypeId, $esi) ?? $flying;
-                $fit = $seatFits->fitFor($characterId, $shipTypeId, $itemId);
-                if ($fit === null) {
-                    $masses = ShipMass::bareHull($shipTypeId);
-                    ShipProfile::query()->updateOrCreate(
-                        ['character_id' => $characterId, 'ship_type_id' => $shipTypeId],
-                        ['cold_mass' => $masses['cold'], 'hot_mass' => $masses['hot'], 'higgs' => false, 'plates' => 0, 'entanglers' => 0, 'prop_mass' => 0, 'modules' => null, 'options' => null, 'source' => 'hull', 'fitted_at' => null, 'ship_item_id' => $itemId],
-                    );
-
-                    return true;
-                }
-
-                // Plates weigh less with Armor Layering / Advanced Armor Layering (when the pilot shares skills).
-                $character = Character::query()->find($characterId);
-                $skills = $character instanceof Character ? $pilotJumpSkills->levels($character) : null;
-                $plateMass = ShipMass::plateMass($fit['plate_mass'], $skills['armor_layering'] ?? 0, $skills['advanced_armor_layering'] ?? 0);
-                $options = ShipMass::options($shipTypeId, $fit['higgs'], $plateMass, $fit['props'], $fit['entanglers']);
-                $cold = collect($options)->firstWhere('key', 'cold')['mass'] ?? 0;
-                $hot = collect($options)->where('mode', 'hot')->max('mass') ?? $cold;
-                ShipProfile::query()->updateOrCreate(
-                    ['character_id' => $characterId, 'ship_type_id' => $shipTypeId],
-                    [
-                        'cold_mass' => (int) $cold,
-                        'hot_mass' => (int) $hot,
-                        'higgs' => $fit['higgs'],
-                        'plates' => $fit['plates'],
-                        'entanglers' => $fit['entanglers'],
-                        'prop_mass' => (int) round($fit['prop_mass']),
-                        'plate_mass' => (int) round($plateMass),
-                        'modules' => $fit['modules'],
-                        'options' => $options,
-                        'source' => 'seat',
-                        'fitted_at' => now(),
-                        'ship_item_id' => $itemId,
-                    ],
-                );
-
-                return true;
-            });
+            $readKey = sprintf('ship-profile-read:v4:%d:%d:%s', $characterId, $shipTypeId, $flying ?? '-');
+            if (Cache::has($readKey)) {
+                continue;
+            }
+            $known = $this->readFit($characterId, $shipTypeId, $flying, $existing, $seatFits, $esi, $pilotJumpSkills);
+            Cache::put($readKey, true, $known ? now()->addHour() : now()->addMinutes(self::UNKNOWN_FIT_MINUTES));
         }
 
         return response()->json(['profiles' => $this->profiles($ids)]);
+    }
+
+    /** The pilot's ship as SeAT knows it, into its profile. False: SeAT couldn't tell. */
+    private function readFit(int $characterId, int $shipTypeId, ?int $flying, ?ShipProfile $existing, SeatFits $seatFits, Esi $esi, PilotJumpSkills $pilotJumpSkills): bool
+    {
+        $itemId = $this->shipItemId($characterId, $shipTypeId, $esi) ?? $flying;
+        $fit = $seatFits->fitFor($characterId, $shipTypeId, $itemId);
+        if ($fit === null) {
+            // The fit read from this very ship earlier still counts.
+            if ($existing instanceof ShipProfile && $existing->source === 'seat' && $itemId !== null && $existing->ship_item_id === $itemId) {
+                return false;
+            }
+            $masses = ShipMass::bareHull($shipTypeId);
+            ShipProfile::query()->updateOrCreate(
+                ['character_id' => $characterId, 'ship_type_id' => $shipTypeId],
+                ['cold_mass' => $masses['cold'], 'hot_mass' => $masses['hot'], 'higgs' => false, 'plates' => 0, 'entanglers' => 0, 'prop_mass' => 0, 'modules' => null, 'options' => null, 'source' => 'hull', 'fitted_at' => null, 'ship_item_id' => $itemId],
+            );
+
+            return false;
+        }
+
+        // Plates weigh less with Armor Layering / Advanced Armor Layering (when the pilot shares skills).
+        $character = Character::query()->find($characterId);
+        $skills = $character instanceof Character ? $pilotJumpSkills->levels($character) : null;
+        $plateMass = ShipMass::plateMass($fit['plate_mass'], $skills['armor_layering'] ?? 0, $skills['advanced_armor_layering'] ?? 0);
+        $options = ShipMass::options($shipTypeId, $fit['higgs'], $plateMass, $fit['props'], $fit['entanglers']);
+        $cold = collect($options)->firstWhere('key', 'cold')['mass'] ?? 0;
+        $hot = collect($options)->where('mode', 'hot')->max('mass') ?? $cold;
+        ShipProfile::query()->updateOrCreate(
+            ['character_id' => $characterId, 'ship_type_id' => $shipTypeId],
+            [
+                'cold_mass' => (int) $cold,
+                'hot_mass' => (int) $hot,
+                'higgs' => $fit['higgs'],
+                'plates' => $fit['plates'],
+                'entanglers' => $fit['entanglers'],
+                'prop_mass' => (int) round($fit['prop_mass']),
+                'plate_mass' => (int) round($plateMass),
+                'modules' => $fit['modules'],
+                'options' => $options,
+                'source' => 'seat',
+                'fitted_at' => now(),
+                'ship_item_id' => $itemId,
+            ],
+        );
+
+        return true;
     }
 
     /** The exact ship a character sits in, when it's in the mapper with the ship permission. */

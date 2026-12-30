@@ -6,6 +6,7 @@ use App\Exception\ExceptionHandler;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\UseWindowDriver;
+use App\Http\Middleware\ThrottlePerRoute;
 use App\Http\Middleware\TrackUserActivityMiddleware;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -27,6 +28,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'announcement_dismissed', 'layout', 'sort_preferences']);
+
+        $middleware->alias(['throttle' => ThrottlePerRoute::class]);
 
         $middleware->web(append: [
             HandleAppearance::class,

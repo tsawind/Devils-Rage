@@ -139,6 +139,7 @@ Route::group([
     Route::get('discord/{discordId}/fuel', [BotApiController::class, 'fuel']);
     Route::get('discord/{discordId}/health', [BotApiController::class, 'health']);
     Route::get('people', [BotApiController::class, 'people']);
+    Route::get('ship-fit/{characterId}/{shipTypeId}', [BotApiController::class, 'shipFit'])->whereNumber(['characterId', 'shipTypeId']);
     Route::get('fits', [BotApiController::class, 'fits']);
     Route::get('fits/{fittingId}', [BotApiController::class, 'fit'])->whereNumber('fittingId');
 });

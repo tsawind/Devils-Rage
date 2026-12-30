@@ -15,6 +15,7 @@ use DevilsRage\Seat\Services\Holdings;
 use DevilsRage\Seat\Services\Leadership;
 use DevilsRage\Seat\Services\OmegaStatus;
 use DevilsRage\Seat\Services\PersonName;
+use DevilsRage\Seat\Services\ShipFit;
 use DevilsRage\Seat\Services\StructureFuel;
 use DevilsRage\Seat\Services\AssetLocator;
 use DevilsRage\Seat\Skills\SkillCheck;
@@ -107,6 +108,14 @@ class BotApiController extends Controller
             'ship' => (string) $fit->ship->typeName,
             'eft' => trim(preg_replace("/\n{3,}/", "\n\n", $fit->toEve()) ?? ''),
         ]);
+    }
+
+    /** 30 Dec: what a pilot's ship has fitted (?item= the ship itself), for the Fleet window's masses. */
+    public function shipFit(Request $request, int $characterId, int $shipTypeId, ShipFit $fits): JsonResponse
+    {
+        $item = $request->query('item');
+
+        return response()->json(['fit' => $fits->of($characterId, $shipTypeId, is_numeric($item) ? (int) $item : null)]);
     }
 
     public function canFly(string $discordId, int $fittingId, SkillCheck $skills): JsonResponse
