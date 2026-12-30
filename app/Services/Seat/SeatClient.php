@@ -56,6 +56,23 @@ final class SeatClient
     }
 
     /**
+     * 30 Dec: what a pilot's ship has fitted: null when SeAT hasn't seen that ship (yet).
+     *
+     * @return list<array{type_id: int, flag: string}>|null
+     */
+    public function shipModules(int $characterId, int $shipTypeId, ?int $shipItemId): ?array
+    {
+        $json = $this->get(sprintf('ship-fit/%d/%d', $characterId, $shipTypeId), $shipItemId === null ? [] : ['item' => $shipItemId]);
+        if ($json === null) {
+            // No such page: SeAT runs an older plugin.
+            throw new SeatUnavailableException('This SeAT does not tell fits yet.');
+        }
+        $modules = $json['fit']['modules'] ?? null;
+
+        return is_array($modules) ? array_values(array_map(fn (array $module): array => ['type_id' => (int) $module['type_id'], 'flag' => (string) $module['flag']], $modules)) : null;
+    }
+
+    /**
      * @return list<array{id: int, name: string, ship: string}>
      */
     public function fits(string $search): array
