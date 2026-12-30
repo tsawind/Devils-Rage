@@ -81,6 +81,7 @@ it('tells SeAT the jumps from home, the nearest exit and trade hub for each asse
 it('names an exit as the map does', function () {
     [$map, , $character, , $exit, $neighbour] = assetRoutesWorld();
     $ask = fn () => getJson(route('seat-api.asset-routes', ['characters' => (string) $character->id, 'home' => 'J145735', 'systems' => "$neighbour"]), ['X-DR-Key' => ASSET_ROUTES_KEY])->assertSuccessful();
+    MapSolarsystem::query()->where('map_id', $map->id)->where('solarsystem_id', $exit)->sole()->update(['alias' => null]);
     $ask()->assertJsonPath("systems.$neighbour.exit.alias", null);
 
     MapSolarsystem::query()->where('map_id', $map->id)->where('solarsystem_id', $exit)->sole()->update(['alias' => 'B30']);

@@ -41,7 +41,7 @@ function waypointPilot(User $user, string $name, bool $online = true, bool $allo
 /** @param  list<Character>  $mine */
 function askWaypoint(array $mine, array $fields = [], string $key = ASSET_WAYPOINT_KEY): TestResponse
 {
-    return postJson(route('seat-api.asset-waypoint'), ['characters' => implode(',', array_map(fn (Character $c): int => $c->id, $mine)), ...$fields], ['X-DR-Key' => $key]);
+    return postJson(route('seat-api.asset-waypoint'), ['characters' => implode(',', array_map(fn (Character $c): int => (int) $c->id, $mine)), ...$fields], ['X-DR-Key' => $key]);
 }
 
 it('says who is online and may, and only of the member asking', function () {
