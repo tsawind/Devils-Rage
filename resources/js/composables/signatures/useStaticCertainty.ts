@@ -6,7 +6,7 @@ import { displayAlias, staticSlotFor } from '@/lib/alias';
 import { visibleBookmarkName } from '@/lib/bookmark';
 import { asStaticHole, mappedBelow, pendingHoleBookmark, renameChanges } from '@/map/holeBookmark';
 import { planPendingHoles } from '@/lib/placeholders';
-import { classCode, decideStatic, type TCertaintyHole, type TCertaintyWayBack } from '@/lib/staticCertainty';
+import { classCode, decideStatic, followsOldStatic, type TCertaintyHole, type TCertaintyWayBack } from '@/lib/staticCertainty';
 import { updateSignature } from '@/map/actions/updateSignature';
 import type { MapStore } from '@/map/store/mapStore';
 import type { TMapSolarsystem } from '@/pages/maps';
@@ -21,9 +21,29 @@ import { signatureToast as toast } from '@/lib/signatureToast';
  * the scanner who changed something writes the result.
  */
 
-type TPending = { reference: TMapSolarsystem | undefined; at: number };
+/** `successorOf`: the marked static just left; only a hole that came after it is marked. */
+type TPending = { reference: TMapSolarsystem | undefined; at: number; successorOf?: { createdAt: string | null } };
 
 const requested = new Map<number, TPending>();
+
+/** Bumped on every request, so the watcher picks up new systems to follow. */
+const requestedVersion = ref(0);
+let notify: (() => void) | null = null;
+
+/**
+ * 30 Dec: systems you changed a moment ago. When one of those loses its marked static after that (the
+ * red rows deleted, the old chain removed, a collapse), the check runs again: the new static was often
+ * pasted while the old one was still in the list.
+ */
+const followed = new Map<number, number>();
+const FOLLOW_MS = 10 * 60_000;
+export function followStatic(mapSolarsystemId: number): void {
+    followed.set(mapSolarsystemId, Date.now());
+    requestedVersion.value++;
+}
+
+/** A hole this new has no bookmark under the number it shows: it takes the static's name without asking. */
+const JUST_SCANNED_MS = 2 * 60_000;
 
 /**
  * Patch 14: the certain static would change a name used on the map (A2 → A0):
@@ -61,9 +81,6 @@ export function markStaticByHand(mapSolarsystemId: number, signatureId: number, 
     markHandler?.(mapSolarsystemId, { signatureId, staticName, setType }, true);
 }
 
-/** Bumped on every request, so the watcher picks up new systems to follow. */
-const requestedVersion = ref(0);
-let notify: (() => void) | null = null;
 
 /**
  * Ask for the static check in a map system after your own change there (paste,
@@ -72,7 +89,7 @@ let notify: (() => void) | null = null;
  */
 export function requestStaticCheck(mapSolarsystemId: number, current?: TMapSolarsystem | null): void {
     requested.set(mapSolarsystemId, { reference: current ?? undefined, at: Date.now() });
-    requestedVersion.value++;
+    followStatic(mapSolarsystemId);
     notify?.();
 }
 
@@ -151,14 +168,52 @@ export function useStaticCertainty(store: MapStore): void {
 
     const toldAmbiguous = new Map<number, string>();
 
+    /** The marked statics of the followed systems, to notice one leaving. */
+    const staticsSeen = new Map<number, Map<number, string | null>>();
+    function markedStatics(system: TMapSolarsystem): Map<number, string | null> {
+        const marked = new Map<number, string | null>();
+        for (const hole of system.pending_holes ?? []) if (hole.is_static) marked.set(hole.id, hole.created_at ?? null);
+        for (const connection of store.connections.values()) {
+            if (connection.from_map_solarsystem_id !== system.id && connection.to_map_solarsystem_id !== system.id) continue;
+            for (const signature of connection.signatures ?? []) if (signature.map_solarsystem_id === system.id && signature.is_static) marked.set(signature.id, null);
+        }
+        return marked;
+    }
+    function noticeGoneStatics(): void {
+        const now = Date.now();
+        for (const [id, at] of [...followed]) {
+            const system = store.systems.get(id);
+            if (!system || now - at > FOLLOW_MS) {
+                followed.delete(id);
+                staticsSeen.delete(id);
+                continue;
+            }
+            const marked = markedStatics(system);
+            const before = staticsSeen.get(id);
+            staticsSeen.set(id, marked);
+            const gone = [...(before ?? [])].find(([signatureId]) => !marked.has(signatureId));
+            // Unmarked by hand (Undo, "Not the static"): the hole is still there, leave it alone.
+            const stillThere = gone && (system.pending_holes ?? []).some((hole) => hole.id === gone[0]);
+            if (!gone || stillThere || marked.size >= (before?.size ?? 0) || requested.has(id)) continue;
+            requested.set(id, { reference: undefined, at: now, successorOf: { createdAt: gone[1] } });
+            notify?.();
+        }
+    }
+
     function run(mapSolarsystemId: number): void {
+        const { successorOf } = requested.get(mapSolarsystemId) ?? {};
         requested.delete(mapSolarsystemId);
         const system = store.systems.get(mapSolarsystemId);
         if (!system || !system.solarsystem.statics?.length) return;
 
         const result = decideStatic(certaintyInputFor(store, system));
         // Patch 20: every static that is certain now (two statics can settle with one paste).
-        for (const mark of result.marks) applyMark(system, mark, false);
+        for (const mark of result.marks) {
+            const createdAt = system.pending_holes?.find((hole) => hole.id === mark.signatureId)?.created_at;
+            if (successorOf && !followsOldStatic(createdAt, successorOf.createdAt, Date.now())) continue;
+            applyMark(system, mark, false);
+        }
+        if (successorOf) return;
         if (!result.marks.length && result.ambiguous) {
             // Said once per system and set of holes, not again on every change.
             const key = `${result.ambiguous.staticName}:${result.ambiguous.signatureIds.toSorted((a, b) => a - b).join(',')}`;
@@ -205,6 +260,9 @@ export function useStaticCertainty(store: MapStore): void {
             // Patch 20: each static has its own slot (B0 for the first, B1 for the second).
             const slot = staticSlotFor(system.alias, system.solarsystem.statics, staticName, meta?.bookmark_ignored_alias, Boolean(system.combat_home));
             const name = currentName(system, signatureId);
+            const waiting = system.pending_holes?.find((candidate) => candidate.id === signatureId);
+            // 30 Dec: scanned just now and never copied: nobody has it bookmarked under its number.
+            const justScanned = Boolean(!byHand && waiting && !waiting.alias && waiting.created_at && Date.now() - Date.parse(waiting.created_at) < JUST_SCANNED_MS);
 
             // Combat chains keep their jump-order numbers; a hole already named for the slot (or unnamed) changes nothing.
             if (system.combat_color || is_combat.value || !name || name.toUpperCase() === slot.toUpperCase()) {
@@ -216,7 +274,17 @@ export function useStaticCertainty(store: MapStore): void {
                 return;
             }
 
-            const hole = system.pending_holes?.find((candidate) => candidate.id === signatureId);
+            const slotFree = ![...store.systems.values()].some((candidate) => (candidate.alias ?? '').toUpperCase() === slot.toUpperCase());
+            if (justScanned && slotFree) {
+                updateSignature({ id: signatureId } as TSignature, { ...payload, alias: slot, lock_others: lockOthersFor(system, signatureId) });
+                toast.success(`${staticName} is ${where}'s static: ${displayAlias(slot)}`, {
+                    description: `${waiting?.signature_id ?? 'The new hole'} is the only hole that can be it.`,
+                    action: undoAction(signatureId, setType, null),
+                });
+                return;
+            }
+
+            const hole = waiting;
             const linked = !hole;
             const beyond = mappedBelow(store, system, name).map((alias) => displayAlias(alias));
             // One question at a time (patch 20: queued, not answered Keep).
@@ -309,8 +377,16 @@ export function useStaticCertainty(store: MapStore): void {
     };
     notify = () => setTimeout(check, 4100);
     const stop = watch(
-        () => [requestedVersion.value, ...[...requested.keys()].map((id) => store.systems.get(id))],
-        () => check(),
+        () => [
+            requestedVersion.value,
+            ...[...new Set([...requested.keys(), ...followed.keys()])].map((id) => store.systems.get(id)),
+            // The static's pipe can go without its system changing.
+            followed.size ? store.connections.size : 0,
+        ],
+        () => {
+            noticeGoneStatics();
+            check();
+        },
     );
     onBeforeUnmount(() => {
         stop();

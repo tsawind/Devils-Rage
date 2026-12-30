@@ -93,6 +93,22 @@ export function wayBackCouldBe(statics: readonly TCertaintyStatic[], wayBack: TC
         .map((candidate) => candidate.name);
 }
 
+const FRESH_MS = 10 * 60_000;
+const SAME_PASTE_MS = 30_000;
+
+/**
+ * 30 Dec (Tsa: BHA, the new static of Alpha, was named A5): the marked static left, and this hole is
+ * the only one that can be it now. Is it its successor? A new static is a new signature: not one that
+ * was already there (or came in the same paste as the old one), which would only be the last one left
+ * because nobody has scanned the new static yet.
+ */
+export function followsOldStatic(holeCreatedAt: string | null | undefined, oldCreatedAt: string | null | undefined, now: number): boolean {
+    const hole = holeCreatedAt ? Date.parse(holeCreatedAt) : NaN;
+    if (Number.isNaN(hole) || now - hole > FRESH_MS) return false;
+    const old = oldCreatedAt ? Date.parse(oldCreatedAt) : NaN;
+    return Number.isNaN(old) || hole > old + SAME_PASTE_MS;
+}
+
 export function decideStatic(input: TCertaintyInput): TCertaintyResult {
     const maybeBack = wayBackCouldBe(input.statics, input.wayBack);
     const result: TCertaintyResult = { mark: null, marks: [], ambiguous: null, wayBackCouldBe: maybeBack };

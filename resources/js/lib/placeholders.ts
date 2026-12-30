@@ -9,11 +9,15 @@ import { signatureTypeById } from '@/const/signatures';
 import { isK162Frigate, k162RangeLabel } from '@/lib/k162';
 import { classCode, wayBackCouldBe } from '@/lib/staticCertainty';
 import type { TStringedSolarsystemClass } from '@/types/models';
+import { shallowRef } from 'vue';
 
 /**
  * Placeholder systems (patch 12): every wormhole signature nobody has jumped
  * yet is drawn as a dashed system where the real one will appear.
  */
+
+/** 30 Dec: what the map calls holes that are likely a static ("A0?"), by signature: the list says the same. */
+export const staticGuesses = shallowRef<ReadonlyMap<number, string>>(new Map());
 
 /** Placeholder node ids are negative (the signature id), so they never clash with map systems. */
 export function placeholderNodeId(signatureId: number): number {
@@ -370,6 +374,7 @@ function expectedStatics(
         // Patch 18b fix: only when it can't be anything else — the system is fully scanned, one static
         // is missing, the way back can't be it, and exactly one untyped hole fits. Otherwise the holes
         // keep their own numbers (A1, A2…) and the static gets its "not identified" box.
+        const locked = new Set((system.pending_holes ?? []).filter((hole) => hole.alias).map((hole) => hole.id));
         const fullyScanned = (system.uncategorized_signatures_count ?? 0) === 0;
         const stillMissing = unscanned.filter((candidate, index) => {
             const fitting = untyped.filter((entry) => !entry.maybeStatic && fitsStatic(entry, candidate.leads_to));
@@ -381,7 +386,8 @@ function expectedStatics(
             hole.maybeStatic = true;
             hole.note = `static? ${candidate.name}`;
             void index;
-            if (!limbo && slotFreeFor(candidate.name)) {
+            // 30 Dec: a number already copied or jumped stays on the box: it's the name in your bookmarks.
+            if (!limbo && !locked.has(hole.signatureId) && slotFreeFor(candidate.name)) {
                 hole.label = `${displayAlias(slotOf(candidate.name), formats.bookmark_alias_scheme)}?`;
                 usedHere.add(slotOf(candidate.name).toUpperCase());
             }

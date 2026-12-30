@@ -1,5 +1,5 @@
 import { computeBandLayout, isLoopEdge, type BandLayoutInput, type BandLayoutResult } from '@/map/core/layout/bandLayout';
-import { BUSY_SYSTEM_CONNECTIONS, buildPlaceholders, foldLaneHoles, type TPlaceholder } from '@/lib/placeholders';
+import { BUSY_SYSTEM_CONNECTIONS, buildPlaceholders, foldLaneHoles, staticGuesses, type TPlaceholder } from '@/lib/placeholders';
 import { findNumberingHubs, numberingHubIds } from '@/lib/numberingHubs';
 import { compareSystems } from '@/map/core/sorting';
 import { isWormholeClass } from '@/const/solarsystemClasses';
@@ -78,6 +78,11 @@ export function createDerivedState(entities: EntityState, view: ViewState, meta:
         return { placeholders, staticDoubts };
     });
     const allPlaceholders: ComputedRef<TPlaceholder[]> = computed(() => placeholderBuild.value.placeholders);
+    watch(
+        allPlaceholders,
+        (list) => (staticGuesses.value = new Map(list.filter((entry) => entry.maybeStatic && entry.label.endsWith('?')).map((entry) => [entry.signatureId, entry.label]))),
+        { immediate: true },
+    );
     /** Patch 18b: signatures that may be their system's static (two holes of the static's type). */
     const staticDoubtSignatureIds = computed(() => placeholderBuild.value.staticDoubts);
 

@@ -16,7 +16,7 @@ import {
 import CameraClientMenu from '@/map/components/overlays/CameraClientMenu.vue';
 import WormholeOption from '@/components/signatures/WormholeOption.vue';
 import { armHole } from '@/composables/signatures/armHole';
-import { markStaticByHand, requestStaticCheck, staticConfirm } from '@/composables/signatures/useStaticCertainty';
+import { followStatic, markStaticByHand, requestStaticCheck, staticConfirm } from '@/composables/signatures/useStaticCertainty';
 import usePermission from '@/composables/usePermission';
 import { useRallyPoint } from '@/composables/useRallyPoint';
 import useUser from '@/composables/useUser';
@@ -301,7 +301,8 @@ function openInList(): void {
 function removeSignature(): void {
     deleteSignature({ id: placeholder.signatureId } as TSignature);
     // One hole fewer may leave only one that can be the static.
-    if (parent.value) requestStaticCheck(parent.value.id, parent.value);
+    if (parent.value && placeholder.isStatic) followStatic(parent.value.id);
+    else if (parent.value) requestStaticCheck(parent.value.id, parent.value);
 }
 </script>
 

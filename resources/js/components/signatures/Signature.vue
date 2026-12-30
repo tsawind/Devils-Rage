@@ -27,13 +27,14 @@ import CountdownBar from '@/components/combat/CountdownBar.vue';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useCombat } from '@/composables/combat/useCombat';
 import { usePopupCountdown } from '@/composables/combat/usePopupCountdown';
-import { requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
+import { followStatic, requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { useMapUserSettings } from '@/composables/useMapUserSettings';
 import usePermission from '@/composables/usePermission';
 import { useShowMap } from '@/composables/useShowMap';
 import { getTypesByCategory, signatureCategories } from '@/const/signatures';
 import { classSortWeight } from '@/const/solarsystemClasses';
 import { shortName } from '@/lib/shortName';
+import { staticGuesses } from '@/lib/placeholders';
 import { aliasesBelow, aliasForSlot, displayAlias, isIgnoredAlias, staticSlotFor, suggestAlias } from '@/lib/alias';
 import { autoCopy, clipboardAllowed, copyButton } from '@/composables/useClipboardSetting';
 import type { TArmAsOption } from '@/lib/arming';
@@ -236,7 +237,9 @@ function recheckStatic(): void {
 function handleDelete() {
     recordSignatureDelete(signature);
     deleteSignature(signature);
-    recheckStatic();
+    // The static itself: only a hole scanned after it can be the new one.
+    if (signature.is_static) followStatic(selected_map_solarsystem.id);
+    else recheckStatic();
 }
 
 function handleCategoryChange(value: AcceptableValue) {
@@ -802,6 +805,8 @@ const name_label = computed(() => {
         return otherChain && target.alias ? `${name}${combatColorLabel(target.combat_color) ?? ''}` : name;
     }
     const alias = signature.alias ?? planned_alias;
+    // 30 Dec: not settled yet, but likely the static: "A0?", as its box on the map says.
+    if (!signature.alias && staticGuesses.value.has(signature.id)) return staticGuesses.value.get(signature.id)!;
     return alias ? displayAlias(alias) : '·';
 });
 

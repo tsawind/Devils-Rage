@@ -14,6 +14,7 @@ import { computed, type MaybeRefOrGetter, ref, toValue, watch } from 'vue';
 import { signatureToast as toast } from '@/lib/signatureToast';
 import { copyHeldWayBack, heldWayBack } from '@/composables/signatures/wayBack';
 import { displayAlias } from '@/lib/alias';
+import { requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { tryUseMapStore } from '@/map/store/mapStore';
 import { APP_SCAN_EVENT, pastedByAppJustNow, rememberAppScan, scanCharacter, type TAppScan } from '@/lib/desktopApp';
 
@@ -205,7 +206,10 @@ export function usePasteSignatures(
         const altSystem = alt && store ? [...store.systems.values()].find((candidate) => candidate.solarsystem_id === alt.solarsystemId) : null;
         if (alt && altSystem && altSystem.id !== system.id) {
             const name = displayAlias(altSystem.alias) || altSystem.solarsystem.name;
-            pasteSignatures(altSystem.id, signatures, () => toast.success(`Pasted ${signatures.length} signature${signatures.length === 1 ? '' : 's'} into ${name}`, { description: `${alt.characterName}'s scan` }));
+            pasteSignatures(altSystem.id, signatures, () => {
+                requestStaticCheck(altSystem.id, altSystem);
+                toast.success(`Pasted ${signatures.length} signature${signatures.length === 1 ? '' : 's'} into ${name}`, { description: `${alt.characterName}'s scan` });
+            });
             void copyHeldWayBack();
             return;
         }
