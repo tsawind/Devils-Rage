@@ -281,3 +281,60 @@ it('patch 37: a cleared system with nothing remembered beyond it takes the jumpe
         ->and($oldStatic->fresh()->alias)->toBeNull()
         ->and($typed->fresh()->alias)->toBe('Gas');
 });
+
+it('30 Dec: a second hole to a system that is linked already gets a pipe of its own', function () {
+    $map = Map::factory()->create();
+    $a000 = placeMapSolarsystem($map, 31012101);
+    $a000->update(['alias' => 'A000']);
+    $targetId = makeSolarsystem(30012102);
+    $static = Signature::factory()->create(['map_solarsystem_id' => $a000->id, 'signature_id' => 'UEF-512', 'alias' => 'A0000', 'is_static' => true]);
+    $loop = Signature::factory()->create(['map_solarsystem_id' => $a000->id, 'signature_id' => 'LYT-995', 'alias' => 'A0003']);
+    $jump = fn (?Signature $hole) => app(StoreTrackingAction::class)->handle(TrackingData::from([
+        'from_map_solarsystem_id' => $a000->id,
+        'to_solarsystem_id' => $targetId,
+        'signature_id' => $hole?->id,
+        'alias' => $hole?->alias,
+    ]));
+
+    $jump($static);
+    $jump($loop);
+
+    $target = $map->mapSolarsystems()->where('solarsystem_id', $targetId)->sole();
+    $first = $static->refresh()->map_connection_id;
+    $second = $loop->refresh()->map_connection_id;
+    expect(MapConnection::query()->where('map_id', $map->id)->count())->toBe(2)
+        ->and($first)->not->toBeNull()
+        ->and($second)->not->toBeNull()->not->toBe($first)
+        // It keeps its name; the second hole's number floats.
+        ->and($target->alias)->toBe('A0000')
+        ->and($loop->alias)->toBe('A0003');
+
+    // Again, or without a hole: nothing new.
+    $jump($loop);
+    $jump($static);
+    $jump(null);
+    expect(MapConnection::query()->where('map_id', $map->id)->count())->toBe(2)
+        ->and($loop->refresh()->map_connection_id)->toBe($second);
+
+    // Both were put on one pipe by hand: linking it as a second hole takes it off again.
+    MapConnection::query()->whereKey($second)->delete();
+    Signature::query()->whereKey($loop->id)->exists() ?: $loop = Signature::factory()->create(['map_solarsystem_id' => $a000->id, 'signature_id' => 'LYT-995', 'alias' => 'A0003']);
+    $loop->update(['map_connection_id' => $first]);
+    $jump($loop);
+    expect($loop->refresh()->map_connection_id)->not->toBe($first)
+        ->and($static->refresh()->map_connection_id)->toBe($first);
+});
+
+it('30 Dec: a pipe jumped without a signature takes the hole, no second pipe', function () {
+    $map = Map::factory()->create();
+    $origin = placeMapSolarsystem($map, 31012103);
+    $targetId = makeSolarsystem(30012104);
+    $hole = Signature::factory()->create(['map_solarsystem_id' => $origin->id, 'signature_id' => 'ABC-123']);
+    $data = ['from_map_solarsystem_id' => $origin->id, 'to_solarsystem_id' => $targetId];
+
+    app(StoreTrackingAction::class)->handle(TrackingData::from($data));
+    app(StoreTrackingAction::class)->handle(TrackingData::from([...$data, 'signature_id' => $hole->id]));
+
+    expect(MapConnection::query()->where('map_id', $map->id)->count())->toBe(1)
+        ->and($hole->refresh()->map_connection_id)->not->toBeNull();
+});

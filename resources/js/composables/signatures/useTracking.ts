@@ -361,6 +361,10 @@ export function useTracking() {
         const target_solarsystem_id = target_solarsystem.value!.id;
         const byMain = current_jump.value?.byMain !== false;
 
+        // 30 Dec: a second hole to a system that's linked already (a loop): you armed it, and it leads
+        // to that class. An armed hole nobody typed proves nothing: you may have gone back the way you came.
+        if (connectedOnMap() && armedLoop() && performArmedJump()) return;
+
         // Already connected (patch 20: also a connection with no signature on this side, e.g. jumping
         // back the way you came): the system is on the map, nothing to ask or wait for.
         if (existing_connection.value?.map_connection_id || connectedOnMap()) {
@@ -440,6 +444,12 @@ export function useTracking() {
                   }
                 : undefined,
         });
+    }
+
+    /** Is your armed hole known to lead to the class you landed in? */
+    function armedLoop(): boolean {
+        const target = myArmedHole(signatures.value, user.value?.id ?? null)?.signature_type?.target_class ?? null;
+        return target !== null && target !== 'unknown' && target === target_solarsystem.value?.class;
     }
 
     /**
