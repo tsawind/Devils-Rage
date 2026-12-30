@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { focusedClipboard } from '@/lib/popOut';
+import HicRollPanel from '@/components/fleet/HicRollPanel.vue';
 import MassPlanSteps from '@/components/fleet/MassPlanSteps.vue';
 import { fleetShips, inScope } from '@/composables/useFleet';
+import { hicRollId } from '@/composables/useHicRoll';
 import { homeSideOf } from '@/composables/useMassSessions';
 import { rollHoleId, rollTarget, rollTargets } from '@/composables/useRollHole';
 import { massPlan, massPlanText, massText, type TMassGoal, type TMassPilot, type TMassPlan } from '@/lib/massPlan';
@@ -33,14 +35,18 @@ const ends = computed(() => {
 });
 
 const usable = computed(() => fleetShips.value.filter((ship) => ship.counts || (ship.capital && inScope(ship))));
-const elsewhere = computed(() => (ends.value ? usable.value.filter((ship) => ship.solarsystem_id !== ends.value!.home && ship.solarsystem_id !== ends.value!.far) : []));
+const elsewhere = computed(() =>
+    ends.value ? usable.value.filter((ship) => ship.solarsystem_id !== ends.value!.home && ship.solarsystem_id !== ends.value!.far) : [],
+);
 
 const crew = computed<TMassPilot[]>(() => {
     const connection = target.value?.connection;
     const homeSolarsystem = ends.value?.home ?? null;
     const now = Date.now();
     const ago = (characterId: number, out: boolean) => {
-        const jump = (connection?.jumps ?? []).find((row) => row.character_id === characterId && (row.from_solarsystem_id === homeSolarsystem) === out);
+        const jump = (connection?.jumps ?? []).find(
+            (row) => row.character_id === characterId && (row.from_solarsystem_id === homeSolarsystem) === out,
+        );
         return jump ? Math.max(0, (now - Date.parse(jump.created_at)) / 1000) : null;
     };
     return [...usable.value]
@@ -71,7 +77,15 @@ function make(goal: TMassGoal): void {
         connectionId: current.id,
         plan: massPlan(
             goal,
-            { nominal: hole.total, low: hole.low, high: hole.high, maxJump: hole.maxJump, status: hole.status ?? 'fresh', watched: current.watched, logged: current.logged },
+            {
+                nominal: hole.total,
+                low: hole.low,
+                high: hole.high,
+                maxJump: hole.maxJump,
+                status: hole.status ?? 'fresh',
+                watched: current.watched,
+                logged: current.logged,
+            },
             crew.value,
             hurry.value,
         ),
@@ -108,24 +122,52 @@ async function copy(): Promise<void> {
         </label>
         <template v-if="target">
             <p class="font-mono text-muted-foreground">
-                {{ massText(target.hole.total) }} hole · {{ target.connection.mass_status ?? 'fresh' }}<span v-if="target.watched" class="text-sky-300"> · 👁 watched</span> · left
-                {{ rangeText([target.hole.low, target.hole.high]) }}<template v-if="target.hole.maxJump"> · {{ massText(target.hole.maxJump) }} per jump</template>
+                {{ massText(target.hole.total) }} hole · {{ target.connection.mass_status ?? 'fresh'
+                }}<span v-if="target.watched" class="text-sky-300"> · 👁 watched</span> · left {{ rangeText([target.hole.low, target.hole.high])
+                }}<template v-if="target.hole.maxJump"> · {{ massText(target.hole.maxJump) }} per jump</template>
             </p>
             <div class="flex flex-wrap gap-1.5">
-                <button v-for="option in GOALS" :key="option.goal" type="button" class="rounded border px-2 py-1 font-semibold" :class="option.tone" @click="make(option.goal)">
+                <button
+                    v-for="option in GOALS"
+                    :key="option.goal"
+                    type="button"
+                    class="rounded border px-2 py-1 font-semibold"
+                    :class="option.tone"
+                    @click="make(option.goal)"
+                >
                     {{ option.label }}
                 </button>
-                <label class="flex items-center gap-1 self-center" title="Rage roll: no checks; the carrier goes out as heavy as is safe and comes home hot, the others add a little more mass (they may be rolled out)">
+                <button
+                    type="button"
+                    class="rounded border border-emerald-500 px-2 py-1 font-semibold text-emerald-300"
+                    title="Step by step, live from the jump log: everyone out hot, home hot until it goes crit, thread the rest home, then a closer"
+                    @click="hicRollId = hicRollId === target.id ? null : target.id"
+                >
+                    HIC ROLL
+                </button>
+                <label
+                    class="flex items-center gap-1 self-center"
+                    title="Rage roll: no checks; the carrier goes out as heavy as is safe and comes home hot, the others add a little more mass (they may be rolled out)"
+                >
                     <input v-model="hurry" type="checkbox" /> Hurry
                 </label>
                 <span class="self-center text-muted-foreground"
-                    >{{ crew.length }} ships at the two ends ({{ crew.filter((pilot) => pilot.startsOut).length }} on the far side)<template v-if="elsewhere.length">
+                    >{{ crew.length }} ships at the two ends ({{ crew.filter((pilot) => pilot.startsOut).length }} on the far side)<template
+                        v-if="elsewhere.length"
+                    >
                         · {{ elsewhere.length }} not at either end (counted on the home side)</template
                     ></span
                 >
             </div>
         </template>
-        <p v-else class="text-muted-foreground">Pick a wormhole pipe with a known (or guessed) size.</p>
+        <HicRollPanel
+            v-if="target && ends && hicRollId === target.id"
+            :key="target.id"
+            :target="target"
+            :ships="usable.filter((ship) => ship.counts)"
+            :ends="ends"
+        />
+        <p v-if="!target" class="text-muted-foreground">Pick a wormhole pipe with a known (or guessed) size.</p>
 
         <div v-if="plan && target && plan.connectionId === target.id" class="grid gap-1 rounded-md border border-border bg-black/30 p-2">
             <MassPlanSteps :plan="plan.plan" />
@@ -134,7 +176,8 @@ async function copy(): Promise<void> {
                 <button type="button" class="rounded border border-border px-2 py-0.5" @click="make(plan.plan.goal)">Plan again from now</button>
             </div>
             <p class="text-[11px] text-muted-foreground">
-                Out never risks collapsing it behind anyone; only the last one home may close it (rolling). At each ◆ check, look at Show Info: if it shows something else, mark the pipe and plan again.
+                Out never risks collapsing it behind anyone; only the last one home may close it (rolling). At each ◆ check, look at Show Info: if it
+                shows something else, mark the pipe and plan again.
             </p>
         </div>
     </div>
