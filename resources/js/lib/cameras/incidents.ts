@@ -5,6 +5,9 @@
 export type TIncidentEvent = { id: number; incident_id?: number | null; kind: string; strength: number; state: string; happened_at: string };
 export type TIncident<T extends TIncidentEvent> = { head: T; events: T[]; kinds: Record<string, number> };
 
+/** Said once, however often it was seen. */
+const ONCE = ['shrunk', 'blind', 'sighted'];
+
 export function groupIncidents<T extends TIncidentEvent>(events: readonly T[]): TIncident<T>[] {
     const byId = new Map(events.map((event) => [event.id, event]));
     const groups = new Map<number, TIncident<T>>();
@@ -14,7 +17,7 @@ export function groupIncidents<T extends TIncidentEvent>(events: readonly T[]): 
         const group = groups.get(headId) ?? { head: byId.get(headId) ?? event, events: [], kinds: {} };
         group.events.push(event);
         // Rows carry a count ("+2"): strength is 25 a row.
-        const amount = event.kind === 'activation' || event.kind === 'shrunk' ? 1 : Math.max(1, Math.round(event.strength / 25));
+        const amount = ONCE.includes(event.kind) || event.kind === 'activation' ? 1 : Math.max(1, Math.round(event.strength / 25));
         group.kinds[event.kind] = (group.kinds[event.kind] ?? 0) + amount;
         groups.set(headId, group);
     }
@@ -30,8 +33,10 @@ const WORDS: Record<string, [string, string]> = {
     local_in: ['＋ in local', '＋ in local'],
     local_out: ['－ left local', '－ left local'],
     shrunk: ['◔ hole got smaller', '◔ hole got smaller'],
+    blind: ['🚫 hole out of view', '🚫 hole out of view'],
+    sighted: ['👁 hole in view again', '👁 hole in view again'],
 };
-const ORDER = ['activation', 'shrunk', 'local_in', 'appeared', 'vanished', 'scan_new', 'scan_gone', 'local_out'];
+const ORDER = ['activation', 'shrunk', 'blind', 'sighted', 'local_in', 'appeared', 'vanished', 'scan_new', 'scan_gone', 'local_out'];
 
 /** "⚡ Activation · ＋2 ships · －1 ship" */
 export function incidentSummary(kinds: Record<string, number>): string {
@@ -39,7 +44,7 @@ export function incidentSummary(kinds: Record<string, number>): string {
         .map((kind) => {
             const count = kinds[kind];
             const [one, many] = WORDS[kind] ?? [kind, kind];
-            if (kind === 'shrunk') return one;
+            if (ONCE.includes(kind)) return one;
             if (kind === 'activation') return count > 1 ? `${many} ×${count}` : one;
             const [sign, ...rest] = (count > 1 ? many : one).split(' ');
             return `${sign}${count > 1 ? count : ''} ${rest.join(' ')}`.replace(/^([＋－])1 /, '$1 ');

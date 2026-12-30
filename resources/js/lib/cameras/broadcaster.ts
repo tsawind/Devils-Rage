@@ -16,7 +16,7 @@ export type TBoxRect = { x: number; y: number; w: number; h: number };
  * rows = ships on the overview; scan = probe scanner results; local = pilots in local.
  */
 export type TDetectMode = 'off' | 'flash' | 'rows' | 'scan' | 'local';
-export type THitKind = 'activation' | 'appeared' | 'vanished' | 'scan_new' | 'scan_gone' | 'local_in' | 'local_out' | 'shrunk';
+export type THitKind = 'activation' | 'appeared' | 'vanished' | 'scan_new' | 'scan_gone' | 'local_in' | 'local_out' | 'shrunk' | 'blind' | 'sighted';
 export type THit = { kind: THitKind; strength: number; heardBy: 'picture' | 'sound' | 'both'; at: Date; still: Blob | null; playing?: boolean; ours?: boolean };
 
 /** Row counting modes and what more / fewer rows means. */

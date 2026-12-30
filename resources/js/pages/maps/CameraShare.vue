@@ -600,6 +600,7 @@ function details(box: TBox) {
         quality: box.quality,
         detect: watching || box.detect !== 'off' || box.listen,
         guest_share_link_ids: box.guests,
+        blind: blindBoxes.has(box.key),
         ...pinFields(box),
     };
 }
@@ -799,11 +800,45 @@ function onClientNow(client: string | undefined): boolean {
     return Date.now() - (frontAt.get(client) ?? 0) < FRONT_GRACE_MS;
 }
 const quietSkipped = ref<Record<string, number>>({});
+/** 30 Dec: boxes whose hole isn't in the picture. */
+const blindBoxes = reactive(new Set<string>());
+/** Boxes left out of the watch for a moment, so it learns afresh what their hole looks like. */
+const relearning = reactive(new Set<string>());
+function learnAgain(key: string): void {
+    relearning.add(key);
+    setTimeout(() => relearning.delete(key), 1500);
+}
+async function holeIsThere(key: string): Promise<void> {
+    learnAgain(key);
+    const run = runs.get(key);
+    if (!blindBoxes.delete(key) || !run) return;
+    await jsonFetch(MapCameraEventController.store(run.id).url, 'POST', { kind: 'sighted', strength: 100, happened_at: new Date().toISOString() });
+}
+// Another hole looks different.
+watch(
+    () => boxes.value.map((box) => [box.key, box.pin] as const),
+    (pins, before) => {
+        const was = new Map(before);
+        for (const [key, pin] of pins) {
+            const old = was.get(key);
+            // A hole somebody jumped for the first time gets its pipe: still the same hole.
+            if (old === undefined || old === pin || !runs.has(key) || (old.startsWith('h:') && pin.startsWith('c:'))) continue;
+            learnAgain(key);
+        }
+    },
+);
 
 async function report(key: string, hit: THit): Promise<void> {
     const run = runs.get(key);
     const box = boxes.value.find((item) => item.key === key);
     if (!run || !box) return;
+    // 30 Dec: whether the hole is in the picture at all: the map hears, no clip.
+    if (hit.kind === 'blind' || hit.kind === 'sighted') {
+        if (hit.kind === 'blind') blindBoxes.add(key);
+        else blindBoxes.delete(key);
+        await jsonFetch(MapCameraEventController.store(run.id).url, 'POST', { kind: hit.kind, strength: hit.strength, happened_at: hit.at.toISOString() });
+        return;
+    }
     if (box.quietWhenFront && onClientNow(box.client)) {
         quietSkipped.value = { ...quietSkipped.value, [key]: (quietSkipped.value[key] ?? 0) + 1 };
         return;
@@ -900,10 +935,15 @@ const watchList = computed<TWatchList>(() => {
     if (!nativeWatch) return list;
     for (const { client } of sources.value) {
         if (!isNative(client)) continue;
-        const on = boxes.value.filter((box) => box.client === client && box.detect !== 'off' && roleOf(box) !== 'hide' && runs.has(box.key) && runs.get(box.key)?.state !== 'paused');
+        const on = boxes.value.filter((box) => box.client === client && box.detect !== 'off' && roleOf(box) !== 'hide' && !relearning.has(box.key) && runs.has(box.key) && runs.get(box.key)?.state !== 'paused');
         if (on.length) list[client] = watchEntry(on.map((box) => ({ ...box, strictness: box.strictness ?? DEFAULT_STRICTNESS })), hideRectsOf(client));
     }
     return list;
+});
+// A box that's no longer watched starts afresh when it is again: the app forgot it too.
+watch(watchList, (list) => {
+    const watched = new Set(Object.values(list).flatMap((entry) => entry.t.map((trigger) => trigger[0])));
+    for (const key of [...blindBoxes]) if (!watched.has(key)) blindBoxes.delete(key);
 });
 let toldWatch = false;
 let watchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1327,9 +1367,9 @@ function beatOnce(now: number): void {
         keepAlive();
         restIdle(Date.now());
         tellWatch();
-        for (const run of runs.values()) {
+        for (const [key, run] of runs) {
             if (run.state === 'live' || run.state === 'paused' || run.state === 'standby') {
-                void jsonFetch<{ camera: TServerPin }>(MapCameraController.update(run.id).url, 'PATCH', { status: run.state }).then((answer) => adoptPin(run.id, answer?.camera));
+                void jsonFetch<{ camera: TServerPin }>(MapCameraController.update(run.id).url, 'PATCH', { status: run.state, blind: blindBoxes.has(key) }).then((answer) => adoptPin(run.id, answer?.camera));
             }
         }
     }
@@ -1694,6 +1734,10 @@ const ROLE_STYLE: Record<TRole, { idle: string; selected: string; tag: string }>
                         <span class="text-muted-foreground">Movement</span>
                         <span class="h-1.5 flex-1 overflow-hidden rounded bg-muted"><span class="block h-full bg-fuchsia-500 transition-all" :style="{ width: `${levels[box.key] ?? 0}%` }" /></span>
                     </div>
+                    <p v-if="blindBoxes.has(box.key)" class="flex items-center gap-2 text-amber-300">
+                        <span>🚫 The hole isn't in this box any more</span>
+                        <button type="button" class="rounded border border-amber-400/60 px-1.5 hover:bg-amber-500/20" title="It is, it only looks different (another angle or zoom): learn it again" @click="holeIsThere(box.key)">It's there</button>
+                    </p>
                     <p v-if="runs.get(box.key)?.hits" class="text-purple-300">
                         {{ hitSummary(runs.get(box.key)!) }} · last {{ runs.get(box.key)!.lastHit }}
                     </p>

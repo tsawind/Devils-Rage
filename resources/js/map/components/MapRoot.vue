@@ -45,7 +45,7 @@ import { createNodeDragGesture } from '@/map/interactions/nodeDrag';
 import { createPanGesture } from '@/map/interactions/pan';
 import { useIsUsingInput } from '@/map/interactions/useIsUsingInput';
 import { createMapStore, provideMapStore, tryUseMapStore } from '@/map/store/mapStore';
-import { useHoleShrunkToasts, useMassLogToasts } from '@/composables/useMassLogToasts';
+import { useHoleShrunkToasts, useHoleSightToasts, useMassLogToasts } from '@/composables/useMassLogToasts';
 import { popoutMapScale } from '@/map/popoutMap';
 import { useMapSync } from '@/map/sync/useMapSync';
 import { TMap, TMapConnection, TSolarsystem } from '@/pages/maps';
@@ -132,6 +132,7 @@ if (!popout) {
     // Patch 33: the jump log marked a hole reduced / critical / rolled.
     useMassLogToasts(store);
     useHoleShrunkToasts(store);
+    useHoleSightToasts(store);
     useUserEvents();
 }
 

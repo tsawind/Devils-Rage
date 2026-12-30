@@ -169,6 +169,10 @@ final class MapCameraController extends Controller
         }
         $before = ['connection' => $mapCamera->map_connection_id, 'signature' => $mapCamera->signature_id];
         $mapCamera->fill($data);
+        // 30 Dec: the page says it with every check-in, so a missed "it's back" doesn't last.
+        if ($request->has('blind')) {
+            $mapCamera->blind_since = $request->boolean('blind') ? ($mapCamera->blind_since ?? now()->toImmutable()) : null;
+        }
         $this->rememberHole($mapCamera);
         $changed = $mapCamera->isDirty();
         $mapCamera->fill(['last_seen_at' => now()])->save();
@@ -548,6 +552,7 @@ final class MapCameraController extends Controller
             'mine' => $viewer instanceof User && $camera->user_id === $viewer->id,
             'guest_share_link_ids' => $viewer instanceof User && $camera->user_id === $viewer->id ? ($camera->guest_share_link_ids ?? []) : null,
             'since' => $camera->created_at->toIso8601String(),
+            'blind_since' => $camera->blind_since?->toIso8601String(),
         ];
     }
 

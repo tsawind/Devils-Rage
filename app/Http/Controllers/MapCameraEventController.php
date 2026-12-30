@@ -66,8 +66,9 @@ final class MapCameraEventController extends Controller
         }
 
         // 30 Nov: one of our tracked pilots just jumped this hole: it's us, not an activation to announce.
-        $jump = $data['kind'] === 'shrunk' ? null : \App\Support\CameraPilots::recentFriendlyJump($mapCamera, $data['kind']);
+        $jump = in_array($data['kind'], MapCameraEvent::NOT_A_JUMP, true) ? null : \App\Support\CameraPilots::recentFriendlyJump($mapCamera, $data['kind']);
         $friendly = $jump instanceof MapConnectionJump || ($data['ours'] ?? false);
+        $sight = in_array($data['kind'], ['blind', 'sighted'], true);
         $event = MapCameraEvent::query()->create([
             'map_camera_id' => $mapCamera->id,
             'incident_id' => $incident?->id,
@@ -79,13 +80,21 @@ final class MapCameraEventController extends Controller
             'while_playing' => (bool) ($data['while_playing'] ?? false),
             'clip_path' => $clip !== null && self::roomForClips() ? $clip->storeAs($folder, Str::uuid()->toString().self::clipExtension($clip), self::DISK) : null,
             'still_path' => $still !== null ? $still->storeAs($folder, Str::uuid()->toString().'.jpg', self::DISK) : null,
-            'state' => $friendly ? 'confirmed' : 'new',
+            // 30 Dec: nothing to answer: it says whether the hole is watched.
+            'state' => $friendly || $sight ? 'confirmed' : 'new',
             'side' => $friendly ? 'friendly' : null,
             'map_connection_jump_id' => $jump?->id,
             'happened_at' => $happened,
             'expires_at' => now()->addHours((int) config('cameras.clip_hours')),
         ]);
-        $mapCamera->fill(['last_seen_at' => now()])->save();
+        $mapCamera->fill(['last_seen_at' => now()]);
+        if ($sight) {
+            $mapCamera->blind_since = $data['kind'] === 'blind' ? now()->toImmutable() : null;
+        }
+        $mapCamera->save();
+        if ($sight) {
+            CamerasChangedEvent::dispatch($mapCamera->map_id);
+        }
         if ($friendly) {
             return response()->json(['id' => $event->id, 'friendly' => true], 201);
         }
@@ -102,7 +111,8 @@ final class MapCameraEventController extends Controller
             (string) ($data['heard_by'] ?? 'picture'),
         );
         // 29 Dec: a jump that isn't ours may be a visitor leaving or coming back.
-        if ($event->kind === 'activation') {
+        // 30 Dec: and a hole nobody sees is a way out again.
+        if ($event->kind === 'activation' || $sight) {
             IntelChangedEvent::dispatch($mapCamera->map_id);
         }
 

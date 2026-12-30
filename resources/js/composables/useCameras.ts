@@ -26,6 +26,8 @@ export type TCamera = {
     mine: boolean;
     guest_share_link_ids: number[] | null;
     since: string;
+    /** 30 Dec: its hole isn't in the picture since then: nobody watches it. */
+    blind_since?: string | null;
 };
 
 export type TCameraEvent = {

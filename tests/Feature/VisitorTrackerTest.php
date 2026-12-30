@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\getJson;
+use function Pest\Laravel\patchJson;
 use function Pest\Laravel\postJson;
 use function Pest\Laravel\putJson;
 
@@ -173,4 +174,40 @@ it('does not take a hostile jump logged by hand for one of ours', function () {
     postJson(route('map-connection-jumps.store'), ['map_connection_id' => $this->toDelta->id, 'direction' => 'outbound', 'side' => 'hostile', 'ship_type_id' => 33697])->assertRedirect();
     postJson(route('map-cameras.events.store', $camera), ['kind' => 'activation'])->assertCreated()->assertJsonMissing(['friendly' => true]);
     expect(MapCameraEvent::query()->sole()->side)->toBeNull();
+});
+
+it('counts a hole the camera cannot see as unwatched until it has it back', function () {
+    $camera = visitorCamera($this->toDelta, $this->user);
+    $says = fn (string $kind) => postJson(route('map-cameras.events.store', $camera), ['kind' => $kind, 'strength' => 100])->assertCreated();
+    $this->travel(1)->minutes();
+    visitorScan($this->daisy, 'P-2');
+    expect(visitorBoard($this->map)[0])->toMatchArray(['watched' => ['D'], 'open' => []]);
+
+    $says('blind');
+    $camera->refresh();
+    expect($camera->blind_since)->not->toBeNull()
+        ->and($camera->pinned_at)->toBeNull()
+        ->and(visitorBoard($this->map)[0])->toMatchArray(['watched' => [], 'open' => [['name' => 'D', 'watched_since' => null]]]);
+
+    // Checking in doesn't make it watched.
+    patchJson(route('map-cameras.update', $camera), ['status' => 'standby', 'blind' => true])->assertOk()->assertJsonPath('camera.blind_since', $camera->blind_since->toIso8601String());
+    expect($camera->refresh()->pinned_at)->toBeNull();
+
+    $this->travel(1)->minutes();
+    $says('sighted');
+    expect($camera->refresh()->blind_since)->toBeNull()
+        ->and(visitorBoard($this->map)[0]['watched'])->toBe([])
+        ->and(visitorBoard($this->map)[0]['open'][0]['watched_since'])->not->toBeNull()
+        // Nothing for anyone to answer.
+        ->and(MapCameraEvent::query()->where('state', 'new')->count())->toBe(0);
+});
+
+it('forgets that a hole was out of view when the camera moves to another one, or says it is not', function () {
+    $camera = visitorCamera($this->toDelta, $this->user);
+    postJson(route('map-cameras.events.store', $camera), ['kind' => 'blind'])->assertCreated();
+    patchJson(route('map-cameras.update', $camera), ['status' => 'standby', 'blind' => false])->assertOk()->assertJsonPath('camera.blind_since', null);
+    postJson(route('map-cameras.events.store', $camera), ['kind' => 'blind'])->assertCreated();
+    $other = visitorPipe($this->map, $this->daisy, $this->bravo);
+    $camera->refresh()->update(['map_connection_id' => $other->id]);
+    expect($camera->refresh()->blind_since)->toBeNull()->and($camera->pinned_at)->not->toBeNull();
 });

@@ -25,6 +25,8 @@ const { connectionId = null, signatureId = null, center, pillHeight, pillWidth, 
 const { pipeActivity, pipeCameras, holeActivity, holeCameras } = useCameras();
 const activity = computed(() => (connectionId !== null ? pipeActivity.value.get(connectionId) : signatureId !== null ? holeActivity.value.get(signatureId) : null) ?? null);
 const cameras = computed(() => (connectionId !== null ? pipeCameras.value.get(connectionId) : signatureId !== null ? holeCameras.value.get(signatureId) : null) ?? []);
+/** 30 Dec: a camera is here, but none of them has the hole in view. */
+const blind = computed(() => cameras.value.length > 0 && cameras.value.every((camera) => camera.blind_since));
 const label = computed(() => (activity.value ? activityLabel(activity.value) : ''));
 /** The first seconds after a jump: a ring pulses out from the popup. */
 const fresh = computed(() => (activity.value?.secondsLeft ?? 0) > 55);
@@ -48,9 +50,10 @@ function open(event: MouseEvent): void {
             @pointerdown.stop
             @click.stop="open"
         >
-            <title>{{ cameras.map((camera) => `📹 ${camera.name} · ${(camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?'))}`).join('\n') }} — click to watch</title>
-            <circle :r="8 * scale" fill="var(--color-purple-900)" stroke="var(--color-purple-400)" stroke-width="1.2" />
-            <text text-anchor="middle" dominant-baseline="central" :font-size="9 * scale">📹</text>
+            <title>{{ cameras.map((camera) => `📹 ${camera.name} · ${(camera.character ? camera.character + ' (' + (camera.owner ?? '?') + ')' : (camera.owner ?? '?'))}`).join('\n') }}{{ blind ? ' — the hole is out of view: nobody watches it now' : '' }} — click to watch</title>
+            <circle :r="8 * scale" :fill="blind ? 'var(--color-neutral-900)' : 'var(--color-purple-900)'" :stroke="blind ? 'var(--color-amber-400)' : 'var(--color-purple-400)'" stroke-width="1.2" />
+            <text text-anchor="middle" dominant-baseline="central" :font-size="9 * scale" :opacity="blind ? 0.45 : 1">📹</text>
+            <line v-if="blind" :x1="-6 * scale" :y1="6 * scale" :x2="6 * scale" :y2="-6 * scale" stroke="var(--color-amber-400)" :stroke-width="1.6 * scale" />
         </g>
         <foreignObject
             v-if="activity"

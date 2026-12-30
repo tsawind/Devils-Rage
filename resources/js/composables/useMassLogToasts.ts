@@ -41,6 +41,35 @@ export function useHoleShrunkToasts(store: MapStore): void {
 }
 
 /**
+ * 30 Dec: a camera's hole left its picture (the pilot warped off, or a window covers it): nobody
+ * watches that hole now, and it says so once. Everyone hears it: they may be counting on it.
+ */
+export function useHoleSightToasts(store: MapStore): void {
+    const { activations, cameras } = useCameras();
+    const told = new Set<number>();
+    watch(activations, (list) => {
+        for (const item of list) {
+            if ((item.kind !== 'blind' && item.kind !== 'sighted') || Date.now() - item.at > 60_000 || told.has(item.eventId)) continue;
+            told.add(item.eventId);
+            const connection = item.connectionId === null ? undefined : store.connections.get(item.connectionId);
+            const hole = connection ? pipeName(store, connection) : 'The watched hole';
+            if (item.kind === 'sighted') {
+                toast.success(`👁 ${hole} is watched again`, { description: `${item.cameraName} has it back in view.`, duration: 8_000 });
+                continue;
+            }
+            const others = cameras.value.filter(
+                (camera) => camera.id !== item.cameraId && camera.detect && !camera.blind_since && (item.connectionId !== null ? camera.map_connection_id === item.connectionId : camera.signature_id === item.signatureId),
+            );
+            const who = cameras.value.find((camera) => camera.id === item.cameraId)?.character ?? item.cameraName;
+            toast.warning(`🚫 ${who} doesn't see ${hole} any more`, {
+                description: others.length ? `Left the grid, or a window is over it. ${others[0].name} still watches it.` : 'Left the grid, or a window is over it. Nobody watches that hole now.',
+                duration: 20_000,
+            });
+        }
+    });
+}
+
+/**
  * Patch 33: tell everyone on the map when the jump log marks a hole reduced or critical
  * (with Undo, which sets it back by hand), and when it says a hole must have rolled.
  */
