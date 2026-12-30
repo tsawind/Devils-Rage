@@ -40,6 +40,11 @@ return [
                 'route' => 'devilsrage.skillplans.index',
             ],
             [
+                'name' => 'Fleet readiness',
+                'icon' => 'fas fa-user-check',
+                'route' => 'devilsrage.readiness',
+            ],
+            [
                 'name' => 'SP farming',
                 'icon' => 'fas fa-seedling',
                 'route' => 'devilsrage.spfarm.index',
