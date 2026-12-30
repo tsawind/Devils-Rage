@@ -1,5 +1,5 @@
 import type { TFleetShip } from '@/composables/useFleet';
-import { addLook, rollNow, rollPilots } from '@/composables/useHicRoll';
+import { addLook, rollNow, rollPilots, withKnownFits } from '@/composables/useHicRoll';
 import type { TConnectionJump } from '@/pages/maps';
 import { describe, expect, it } from 'vitest';
 
@@ -35,6 +35,14 @@ describe('the HIC roll helper reads the hole', () => {
         expect(pilots[3]).toMatchObject({ lastOut: 600, lastHome: 200 });
         expect(away).toEqual(['P4']);
         expect(lastDirection).toBe('out');
+    });
+
+    it('leaves out ships whose fit nobody knows, and wants the ones outside home', () => {
+        const { pilots } = rollPilots([ship(1, 1), ship(2, 2), ship(3, 1), ship(4, 2)], [], ends, at);
+        const crew = withKnownFits(pilots, (id) => id < 3);
+        expect(crew.pilots.map((pilot) => pilot.name)).toEqual(['P1', 'P2']);
+        expect(crew.stayHome.map((pilot) => pilot.name)).toEqual(['P3']);
+        expect(crew.bringHome.map((pilot) => pilot.name)).toEqual(['P4']);
     });
 
     it('narrows what is left with every look', () => {

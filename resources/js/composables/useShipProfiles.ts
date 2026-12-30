@@ -86,9 +86,9 @@ export function shipMasses(
 }
 
 let lastAsked = '';
-/** SeAT hasn't seen every ship yet ("hull only"): asked again after this long, a while. */
+/** SeAT may not have seen every ship yet ("hull only"), and pilots change ships: asked again after this long, a while. */
 const ASK_AGAIN_MS = 4 * 60_000;
-const ASK_AGAIN_TIMES = 20;
+const ASK_AGAIN_TIMES = 45;
 let askAgain: ReturnType<typeof setTimeout> | undefined;
 
 export function useShipProfiles(mapSlug: string) {
@@ -105,8 +105,7 @@ export function useShipProfiles(mapSlug: string) {
             members: members.slice(0, 100),
         });
         store(body?.profiles);
-        const missing = members.some((member) => profileFor(member.character_id, member.ship_type_id)?.source === 'hull');
-        if (missing && again < ASK_AGAIN_TIMES && asked === lastAsked) {
+        if (again < ASK_AGAIN_TIMES && asked === lastAsked) {
             clearTimeout(askAgain);
             askAgain = setTimeout(() => void refresh(members, true, again + 1).catch(() => undefined), ASK_AGAIN_MS);
         }

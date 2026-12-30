@@ -58,6 +58,19 @@ export function rollNow(
     return { low, high, logged, status, maxJump: hole.maxJump, lastDirection: null, consistent: window.consistent };
 }
 
+/**
+ * 30 Dec (Tsa: only a fit that's known): what a ship weighs is all this goes by, so a ship whose fit
+ * nobody knows takes no part. Outside, everything waits until it's home.
+ */
+export function withKnownFits(pilots: readonly TRollPilot[], known: (id: number) => boolean): { pilots: TRollPilot[]; stayHome: TRollPilot[]; bringHome: TRollPilot[] } {
+    const unknown = pilots.filter((pilot) => !known(pilot.id));
+    return {
+        pilots: pilots.filter((pilot) => known(pilot.id)),
+        stayHome: unknown.filter((pilot) => pilot.side === 'home'),
+        bringHome: unknown.filter((pilot) => pilot.side === 'out'),
+    };
+}
+
 /** The ships that roll: which side each is on (its last jump here, else where EVE has it) and its masses. */
 export function rollPilots(
     ships: readonly TFleetShip[],
