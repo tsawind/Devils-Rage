@@ -16,7 +16,8 @@ use NicolasKion\SDE\Models\SolarsystemConnection;
  * - A conduit jump takes 5 ships, plus 5 per Capital Jump Portal Generation level (30 at V);
  *   a command carrier (Salvation, Simurgh, Gaia, Ymir) takes 20% more per level of its
  *   racial Carrier skill (60 at V/V).
- * - No cyno in highsec, wormhole space or Pochven; a jump drive can't start in highsec.
+ * - No cyno in highsec, wormhole space or Pochven. A Black Ops can start its jump (or bridge)
+ *   from highsec; carriers can't be there at all.
  */
 final class JumpPlanner
 {
@@ -162,12 +163,12 @@ final class JumpPlanner
     }
 
     /**
-     * From one exit of the chain: jump straight from it (in range, not highsec), or the
-     * nearest system by gates from it that is in range of the landing and can start a jump.
+     * From one exit of the chain: jump straight from it (in range; carriers not from highsec), or
+     * the nearest system by gates from it that is in range of the landing and can start a jump.
      *
      * @return array{from: string, from_id: int, ly: float, direct: bool, via: array{id: int, name: string, gates: int}|null, highsec: bool}|null
      */
-    public static function fromExit(int $exitId, int $landingId, float $range): ?array
+    public static function fromExit(int $exitId, int $landingId, float $range, bool $fromHighsec = false): ?array
     {
         $systems = self::systems();
         if (! isset($systems[$exitId], $systems[$landingId])) {
@@ -176,7 +177,7 @@ final class JumpPlanner
         $landing = $systems[$landingId];
         $exit = $systems[$exitId];
         $ly = round(self::lightyears($exit, $landing), 1);
-        $canStart = fn (array $system): bool => ! self::isHighsec($system['security']) && self::lightyears($system, $landing) <= $range;
+        $canStart = fn (array $system): bool => ($fromHighsec || ! self::isHighsec($system['security'])) && self::lightyears($system, $landing) <= $range;
         $direct = $canStart($exit);
 
         return [

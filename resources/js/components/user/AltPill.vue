@@ -25,6 +25,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import PillLocation from '@/components/user/PillLocation.vue';
+import PillWayIn from '@/components/user/PillWayIn.vue';
 import { useCharacterPills } from '@/composables/useCharacterPills';
 import { useTrackedAlts } from '@/composables/useTrackedAlts';
 import useUser from '@/composables/useUser';
@@ -179,6 +180,7 @@ function pick(id: number | null): void {
                         <p v-if="myQuick.length === 0" class="px-2 py-1 text-[11px] text-muted-foreground">Right-click this pill → Quick list to shorten this list.</p>
                     </DropdownMenuContent>
                 </DropdownMenu>
+                <PillWayIn v-if="mapSlug && alt && location" :character-id="alt.id" />
             </div>
         </ContextMenuTrigger>
         <ContextMenuContent class="w-64">
