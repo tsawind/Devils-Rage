@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\EsiScope as EsiScopeName;
 use App\Models\Character;
 use App\Models\EsiScope;
 use App\Models\EsiToken;
@@ -11,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use NicolasKion\Esi\DTO\EsiError;
 use NicolasKion\Esi\DTO\EsiResult;
+use NicolasKion\Esi\Enums\EsiScope as EsiScopeName;
 use NicolasKion\Esi\Esi;
 
 use function Pest\Laravel\postJson;
