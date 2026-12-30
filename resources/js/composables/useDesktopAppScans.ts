@@ -1,4 +1,5 @@
 import { copyHeldWayBack, heldWayBack } from '@/composables/signatures/wayBack';
+import { requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { useShowMap } from '@/composables/useShowMap';
 import { displayAlias } from '@/lib/alias';
 import MapVisitorController from '@/actions/App/Http/Controllers/MapVisitorController';
@@ -39,9 +40,12 @@ export function useDesktopAppScans(): void {
                 scan.claimed = true;
                 rememberAppScan(scan.text);
                 const name = displayAlias(target.alias) || target.solarsystem?.name || 'the system';
-                pasteSignatures(target.id, signatures, () =>
-                    toast.success(`Pasted ${signatures.length} signature${signatures.length === 1 ? '' : 's'} into ${name}`, { description: `${scan.character_name}'s scan, from the app` }),
-                );
+                const before = store?.systems.get(target.id);
+                pasteSignatures(target.id, signatures, () => {
+                    // 30 Dec: no signature list open on that system: the check for its static runs all the same.
+                    requestStaticCheck(target.id, before);
+                    toast.success(`Pasted ${signatures.length} signature${signatures.length === 1 ? '' : 's'} into ${name}`, { description: `${scan.character_name}'s scan, from the app` });
+                });
                 if (solarsystemId && heldWayBack.value?.alt?.solarsystemId === solarsystemId) void copyHeldWayBack();
             };
             if (!system) {
