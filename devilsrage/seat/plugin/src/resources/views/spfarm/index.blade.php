@@ -17,6 +17,43 @@
 
 @section('full')
   @include('devilsrage::partials.flash')
+  @include('devilsrage::partials.view-as', ['viewAs' => $viewAs ?? []])
+
+  {{-- 30 Dec: everyone's spare SP and money, for admins --}}
+  @if(count($everyone ?? []) > 1)
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">Everyone's spare SP and ISK</h3>
+        <div class="card-tools small text-muted pt-1">Only admins see this. Click a name for that member's page (read only).</div>
+      </div>
+      <div class="card-body p-0" style="overflow-x: auto;">
+        <table class="table table-sm mb-0" style="font-variant-numeric: tabular-nums; white-space: nowrap;">
+          <thead><tr><th>Member</th><th class="text-right">Characters</th><th class="text-right">Accounts with Omega</th><th class="text-right" title="Skills no corp fit or skill plan needs">Spare SP</th><th class="text-right">Worth (Jita, instant)</th><th class="text-right">Wallets</th><th class="text-right">PLEX</th></tr></thead>
+          <tbody>
+            @foreach($everyone as $row)
+              <tr>
+                <td><a href="{{ request()->fullUrlWithQuery(['as' => $row['user_id']]) }}">{{ $row['name'] }}</a></td>
+                <td class="text-right">{{ $row['characters'] }}</td>
+                <td class="text-right">{{ $row['omega'] }} of {{ $row['accounts'] }}</td>
+                <td class="text-right">{{ number_format($row['extractions']) }} extractions</td>
+                <td class="text-right"><b>{!! $money($row['isk']) !!}</b></td>
+                <td class="text-right">{!! $money($row['wallets']) !!}</td>
+                <td class="text-right">{{ number_format($row['plex']) }}</td>
+              </tr>
+            @endforeach
+            <tr class="font-weight-bold">
+              <td>Together</td><td class="text-right">{{ array_sum(array_column($everyone, 'characters')) }}</td>
+              <td class="text-right">{{ array_sum(array_column($everyone, 'omega')) }} of {{ array_sum(array_column($everyone, 'accounts')) }}</td>
+              <td class="text-right">{{ number_format(array_sum(array_column($everyone, 'extractions'))) }} extractions</td>
+              <td class="text-right">{!! $money(array_sum(array_column($everyone, 'isk'))) !!}</td>
+              <td class="text-right">{!! $money(array_sum(array_column($everyone, 'wallets'))) !!}</td>
+              <td class="text-right">{{ number_format(array_sum(array_column($everyone, 'plex'))) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  @endif
 
   {{-- Prices, taxes and the ISK / $ switch --}}
   <div class="card">
@@ -47,7 +84,7 @@
                 @php($picked = $where === $market && $how === $mode)
                 <tr class="{{ $picked ? 'table-active font-weight-bold' : '' }}">
                   <td>
-                    <a href="{{ route('devilsrage.spfarm.index', ['market' => $where, 'mode' => $how]) }}">{{ $marketNames[$where] }} · {{ $modeNames[$how] }}</a>
+                    <a href="{{ route('devilsrage.spfarm.index', array_filter(['market' => $where, 'mode' => $how, 'as' => ($viewAs['viewing'] ?? false) ? $viewAs['user_id'] : null])) }}">{{ $marketNames[$where] }} · {{ $modeNames[$how] }}</a>
                   </td>
                   <td class="small">
                     tax {{ $pct($salesTax) }}@if($how === 'patient') + broker {{ $pct($fees[$where]) }} (both orders)@endif
@@ -84,7 +121,7 @@
   {{-- Accounts at a glance --}}
   <div class="card">
     <div class="card-header">
-      <h3 class="card-title">My accounts at a glance</h3>
+      <h3 class="card-title">{{ ($viewAs['viewing'] ?? false) ? $viewAs['name']."'s" : 'My' }} accounts at a glance</h3>
       <div class="card-tools small text-muted pt-1">Set Omega / MCT dates in <a href="{{ route('devilsrage.accounts.index') }}">My accounts</a></div>
     </div>
     <div class="card-body p-0" style="overflow-x: auto;">
