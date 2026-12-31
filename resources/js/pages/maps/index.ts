@@ -128,6 +128,8 @@ export type TMapSolarsystemBase = {
     pending_holes?: TPendingHole[];
     /** When a scan was last pasted here (ISO), for greying out dead ends. */
     scanned_at?: string | null;
+    /** 31 Dec: drifters on a D-scan of it lately; missed_at: a later scan didn't show them. */
+    drifters?: { count: number; at: string; missed_at: string | null } | null;
 };
 
 /** An unjumped wormhole signature, drawn as a placeholder system (patch 12). */

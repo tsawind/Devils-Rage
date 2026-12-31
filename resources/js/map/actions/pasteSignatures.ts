@@ -6,6 +6,7 @@ import { signatureToast as toast } from '@/lib/signatureToast';
 import { tryUseMapStore } from '@/map/store/mapStore';
 import PasteSignatures from '@/routes/paste-signatures';
 import { recordRestorable, undoToken } from '@/composables/undo/mapUndo';
+import { latestScan, type TLatestScan } from '@/composables/signatures/latestScan';
 import { lastPaste } from '@/composables/useRageRoll';
 import { router, usePage } from '@inertiajs/vue3';
 
@@ -22,6 +23,7 @@ export function pasteSignatures(map_solarsystem_id: number, signatures: TRawSign
         if (system) keepPaste(system.solarsystem_id, displayAlias(system.alias) || system.solarsystem?.name || 'this system', signatures);
     };
     if (serverAway.value) return keep();
+    const scan: TLatestScan = { mapSolarsystemId: map_solarsystem_id, signatures, at: Date.now(), handled: false };
     // Patch 21: the server saves the system's signatures first, so Undo can put them back.
     const token = undoToken();
     // Patch 35: remember what was there, so a rage roll can ask "New Alpha?" about the new holes.
@@ -45,6 +47,7 @@ export function pasteSignatures(map_solarsystem_id: number, signatures: TRawSign
             only: ['map', 'selected_map_solarsystem'],
             onSuccess: () => {
                 recordRestorable(`pasted ${signatures.length} signature${signatures.length === 1 ? '' : 's'}`, token);
+                latestScan.value = scan;
                 lastPaste.value = { mapSolarsystemId: map_solarsystem_id, beforeIds, at: Date.now() };
                 onSuccess?.();
             },

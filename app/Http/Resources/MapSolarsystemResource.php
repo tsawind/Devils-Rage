@@ -6,6 +6,7 @@ namespace App\Http\Resources;
 
 use App\Models\MapSolarsystem;
 use App\Models\MapUserSetting;
+use App\Support\Drifters;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Throwable;
@@ -60,6 +61,8 @@ final class MapSolarsystemResource extends JsonResource
             ),
             'scanned_at' => $this->scanned_at?->toISOString(),
             'solarsystem_id' => $this->solarsystem_id,
+            // 31 Dec: drifters on a D-scan of it lately.
+            'drifters' => Drifters::shown($this->resource),
             'signatures_count' => $this->signatures_count,
             'uncategorized_signatures_count' => $this->uncategorized_signatures_count,
             'wormhole_signatures_count' => $this->wormhole_signatures_count,

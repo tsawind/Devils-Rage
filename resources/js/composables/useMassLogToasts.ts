@@ -67,7 +67,7 @@ export function useHoleSightToasts(store: MapStore): void {
     const told = new Set<number>();
     watch(activations, (list) => {
         for (const item of list) {
-            if ((item.kind !== 'blind' && item.kind !== 'sighted') || Date.now() - item.at > 60_000 || told.has(item.eventId)) continue;
+            if ((item.kind !== 'blind' && item.kind !== 'sighted' && item.kind !== 'left') || Date.now() - item.at > 60_000 || told.has(item.eventId)) continue;
             told.add(item.eventId);
             const connection = item.connectionId === null ? undefined : store.connections.get(item.connectionId);
             const hole = connection ? pipeName(store, connection) : 'The watched hole';
@@ -78,6 +78,14 @@ export function useHoleSightToasts(store: MapStore): void {
             const camera = cameras.value.find((candidate) => candidate.id === item.cameraId);
             const who = camera?.character ?? item.cameraName;
             const others = stillWatching(cameras.value, item, camera?.character ?? null);
+            // 31 Dec: gone to another system: that watch is off until they're back.
+            if (item.kind === 'left') {
+                toast.warning(`🚶 ${who} left: ${hole} ${others.length ? 'is still watched' : "isn't watched now"}`, {
+                    description: others.length ? `By ${others.join(', ')}.` : `${who}'s watches are off until they're back.`,
+                    duration: others.length ? 8_000 : 20_000,
+                });
+                continue;
+            }
             toast.warning(`🚫 ${who} doesn't see ${hole} any more`, {
                 description: `Left the grid, or a window is over it. ${others.length ? `Still watching: ${others.join(', ')}.` : 'Nobody watches that hole now.'}`,
                 duration: 20_000,

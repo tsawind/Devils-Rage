@@ -43,6 +43,9 @@ use Staudenmeir\EloquentHasManyDeep\HasRelationships;
  * @property \Carbon\CarbonImmutable|null $hidden_at Patch 36: hidden by a clear (chain memory), not on the map
  * @property list<array{peer: int, outgoing: bool, attributes: array<string, mixed>, signature_ids: list<int>}>|null $memory_links Patch 37: pipes to the rest of its cleared chain
  * @property list<string>|null $old_aliases Patch 39: names it was known by before a rename ("was A1~1917")
+ * @property int|null $drifters 31 Dec: how many a D-scan of it showed
+ * @property \Carbon\CarbonImmutable|null $drifters_at
+ * @property \Carbon\CarbonImmutable|null $drifters_missed_at the first later D-scan without them
  * @property bool $kept_as_side_chain 30 Dec: kept on the map when its pipe was disconnected: never hides by itself
  * @property bool $name_kept Patch 39: "Keep old" was chosen for an old chain's name
  * @property string|null $hole_slot_high Patch 39: every hole number it handed out, in slot order ("1245")
@@ -255,6 +258,9 @@ final class MapSolarsystem extends Model
             'old_aliases' => 'array',
             'name_kept' => 'boolean',
             'kept_as_side_chain' => 'boolean',
+            'drifters' => 'integer',
+            'drifters_at' => 'immutable_datetime',
+            'drifters_missed_at' => 'immutable_datetime',
         ];
     }
 

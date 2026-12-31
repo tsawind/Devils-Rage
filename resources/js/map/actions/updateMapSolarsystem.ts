@@ -14,6 +14,7 @@ type TSystemEdit = {
     occupier_alias?: string;
     status?: string;
     pinned?: boolean;
+    drifters?: number | null;
 };
 
 /** Patch 21: the edits Undo puts back (moves are their own step, see nodeDrag). */

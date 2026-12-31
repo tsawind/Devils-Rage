@@ -12,6 +12,7 @@ use App\Http\Requests\StoreMapSolarsystemRequest;
 use App\Http\Requests\UpdateMapSolarsystemRequest;
 use App\Models\MapSolarsystem;
 use App\Models\User;
+use App\Support\Drifters;
 use App\Support\Undo\MapUndoSnapshots;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
@@ -32,7 +33,12 @@ final class MapSolarsystemController extends Controller
 
     public function update(UpdateMapSolarsystemRequest $request, MapSolarsystem $mapSolarsystem, UpdateMapSolarsystemAction $action): RedirectResponse
     {
-        $action->handle($mapSolarsystem, $request->validated());
+        $data = $request->validated();
+        // 31 Dec: drifters noted (or taken off) by hand.
+        if (array_key_exists('drifters', $data)) {
+            $data = [...$data, ...Drifters::seen((int) $data['drifters'])];
+        }
+        $action->handle($mapSolarsystem, $data);
 
         if ($request->boolean('suppress_notification')) {
             return back();

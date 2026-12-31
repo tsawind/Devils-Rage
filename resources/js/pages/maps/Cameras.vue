@@ -96,6 +96,7 @@ const KIND_TEXT: Record<string, string> = {
     local_out: '－ Pilot(s) left local',
     shrunk: '◔ The hole got smaller',
     blind: '🚫 The hole is out of view',
+    left: '🚶 The watcher left the system',
     sighted: '👁 The hole is in view again',
 };
 const SHIP_CLASSES = ['frigate', 'destroyer', 'cruiser', 'battlecruiser', 'battleship', 'industrial', 'capital'];
