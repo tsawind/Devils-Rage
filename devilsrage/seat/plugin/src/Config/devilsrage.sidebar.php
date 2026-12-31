@@ -40,7 +40,7 @@ return [
                 'route' => 'devilsrage.skillplans.index',
             ],
             [
-                'name' => 'Fleet readiness',
+                'name' => 'Fleet planner',
                 'icon' => 'fas fa-user-check',
                 'route' => 'devilsrage.readiness',
             ],
