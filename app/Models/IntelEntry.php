@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * Patch 55: one line of a system's intel log: a structure added / changed / removed, a D-scan,
- * a fit, a screenshot or a note. Kept for good.
+ * a fit, a screenshot, a note or a Local list. Kept for good.
  *
  * @property int $id
  * @property int $map_id
@@ -24,7 +24,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 final class IntelEntry extends Model
 {
-    public const array KINDS = ['structure', 'dscan', 'fit', 'screenshot', 'note'];
+    public const array KINDS = ['structure', 'dscan', 'fit', 'screenshot', 'note', 'local'];
 
     protected function casts(): array
     {

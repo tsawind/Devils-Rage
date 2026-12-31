@@ -4,7 +4,8 @@ import { useShowMap } from '@/composables/useShowMap';
 import { displayAlias } from '@/lib/alias';
 import MapVisitorController from '@/actions/App/Http/Controllers/MapVisitorController';
 import SystemIntelController from '@/actions/App/Http/Controllers/SystemIntelController';
-import { APP_COPY_EVENT, APP_INTEL_EVENT, APP_SCAN_EVENT, inDesktopApp, rememberAppScan, scanCharacter, type TAppScan } from '@/lib/desktopApp';
+import { readLocal, takePastedLocal } from '@/composables/useLocalScan';
+import { APP_COPY_EVENT, APP_INTEL_EVENT, APP_LOCAL_EVENT, APP_SCAN_EVENT, inDesktopApp, rememberAppScan, scanCharacter, type TAppScan } from '@/lib/desktopApp';
 import { jsonFetch } from '@/lib/jsonFetch';
 import { countsText, eveClock, hasScannedShip, type TScan } from '@/lib/watchBoard';
 import { signatureParser } from '@/lib/SignatureParser';
@@ -62,6 +63,27 @@ export function useDesktopAppScans(): void {
             }
             paste(system, where);
         }, 0);
+    });
+
+    /**
+     * 31 Dec: a Local member list, from the app (hidden characters taken off): copied in EVE it is
+     * for that pilot's system; after a Ctrl+V here, for the system it was pasted on.
+     */
+    useEventListener(window, APP_LOCAL_EVENT, (raw: Event) => {
+        const copy = (raw as CustomEvent<TAppScan & { pasted?: boolean }>).detail;
+        if (!copy?.text) return;
+        if (copy.pasted) {
+            const where = takePastedLocal();
+            if (where) void readLocal(copy.text, where);
+            return;
+        }
+        const slug = page.props.map?.slug;
+        if (!slug || copy.claimed) return;
+        copy.claimed = true;
+        const where = scanCharacter(copy, page.props.map_characters)?.status?.solarsystem_id ?? null;
+        const store = tryUseMapStore();
+        const system = where && store ? [...store.systems.values()].find((candidate) => candidate.solarsystem_id === where) : null;
+        void readLocal(copy.text, { slug, solarsystemId: where, label: displayAlias(system?.alias) || system?.solarsystem.name || `${copy.character_name}'s system` }, copy.character_name);
     });
 
     /** 29 Dec: ships on combat probes: who's still in that system (the watch board's visitors). */

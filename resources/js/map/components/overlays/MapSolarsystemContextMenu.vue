@@ -38,6 +38,8 @@ import { setConnectionWatched } from '@/map/actions/holeChecked';
 import { chainParents } from '@/map/store/derived';
 import { tryUseMapStore } from '@/map/store/mapStore';
 import { addNoteTarget } from '@/map/components/overlays/AddNoteDialog.vue';
+import { useShowMap } from '@/composables/useShowMap';
+import { openLocal } from '@/composables/useLocalScan';
 import { intelTarget } from '@/map/components/overlays/IntelDialogHost.vue';
 import { chainBeyondTarget } from '@/map/components/overlays/ChainBeyondDialog.vue';
 import { displayAlias } from '@/lib/alias';
@@ -77,6 +79,7 @@ const { setWaypoint, setWaypointAll, onlineCharacters } = useWaypoint();
 
 const { setFromSystem, setToSystem } = useNavigationSystems();
 
+const page = useShowMap();
 const { openAddConnection } = useAddConnectionDialog();
 
 function handleAddConnection() {
@@ -87,6 +90,12 @@ function handleAddConnection() {
 function openIntel(): void {
     const name = map_solarsystem.solarsystem.name;
     intelTarget.value = { id: map_solarsystem.id, label: displayName.value === name ? name : `${displayName.value} · ${name}` };
+}
+
+/** 31 Dec: the Local window for this system. */
+function openLocalScan(): void {
+    const slug = page.props.map?.slug;
+    if (slug) void openLocal({ slug, solarsystemId: map_solarsystem.solarsystem_id, label: displayName.value });
 }
 
 function handleTogglePin() {
@@ -199,6 +208,11 @@ const inbound = computed(() => {
         <ContextMenuItem @select="openIntel">
             <ShieldAlert class="size-4" />
             Intel
+        </ContextMenuItem>
+        <!-- 31 Dec: who's in Local there -->
+        <ContextMenuItem v-if="can_write" @select="openLocalScan">
+            <Users class="size-4" />
+            Who's in Local
         </ContextMenuItem>
         <ContextMenuItem @select="handleAddConnection" v-if="can_write">
             <Waypoints class="size-4" />

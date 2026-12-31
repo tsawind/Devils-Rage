@@ -24,6 +24,7 @@ use App\Http\Controllers\HomeSystemController;
 use App\Http\Controllers\PopOutController;
 use App\Http\Controllers\IgnoreListController;
 use App\Http\Controllers\LandingController;
+use App\Http\Controllers\LocalScanController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MapAccessController;
 use App\Http\Controllers\MapAlertController;
@@ -189,6 +190,9 @@ Route::middleware('auth')->group(function () {
     // 29 Dec: ships that aren't ours: who flies them, and those on a combat scan.
     Route::put('map-visitors/{mapVisitor}', [\App\Http\Controllers\MapVisitorController::class, 'update'])->middleware('throttle:60,1')->name('map-visitors.update');
     Route::post('map-solarsystems/{mapSolarsystem}/combat-scan', [\App\Http\Controllers\MapVisitorController::class, 'combatScan'])->middleware('throttle:60,1')->name('map-solarsystems.combat-scan');
+    // 31 Dec: who's in Local.
+    Route::get('maps/{map}/local-scans', [LocalScanController::class, 'index'])->name('maps.local-scans.index');
+    Route::post('maps/{map}/local-scans', [LocalScanController::class, 'store'])->middleware('throttle:30,1')->name('maps.local-scans.store');
     Route::put('maps/{map}/intel-groups', [WatchBoardController::class, 'linkGroup'])->middleware('throttle:60,1')->name('maps.intel-groups.update');
     Route::get('map-solarsystems/{mapSolarsystem}/intel', [SystemIntelController::class, 'show'])->name('map-solarsystems.intel.show');
     Route::post('map-solarsystems/{mapSolarsystem}/intel/structures', [SystemIntelController::class, 'storeStructure'])->name('map-solarsystems.intel.structures.store');
