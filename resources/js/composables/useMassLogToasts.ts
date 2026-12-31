@@ -40,6 +40,24 @@ export function useHoleShrunkToasts(store: MapStore): void {
     });
 }
 
+type TWatching = { id: number; name: string; character: string | null; detect: boolean; blind_since?: string | null; map_connection_id: number | null; signature_id: number | null };
+
+/**
+ * Who else watches that hole, by character. 31 Dec: another camera of the same character (its
+ * overview) left with it.
+ */
+export function stillWatching(cameras: readonly TWatching[], hole: { cameraId: number; connectionId: number | null; signatureId: number | null }, character: string | null): string[] {
+    const there = cameras.filter(
+        (camera) =>
+            camera.id !== hole.cameraId &&
+            camera.detect &&
+            !camera.blind_since &&
+            (character === null || camera.character !== character) &&
+            (hole.connectionId !== null ? camera.map_connection_id === hole.connectionId : camera.signature_id === hole.signatureId),
+    );
+    return [...new Set(there.map((camera) => camera.character ?? camera.name))];
+}
+
 /**
  * 30 Dec: a camera's hole left its picture (the pilot warped off, or a window covers it): nobody
  * watches that hole now, and it says so once. Everyone hears it: they may be counting on it.
@@ -57,12 +75,11 @@ export function useHoleSightToasts(store: MapStore): void {
                 toast.success(`👁 ${hole} is watched again`, { description: `${item.cameraName} has it back in view.`, duration: 8_000 });
                 continue;
             }
-            const others = cameras.value.filter(
-                (camera) => camera.id !== item.cameraId && camera.detect && !camera.blind_since && (item.connectionId !== null ? camera.map_connection_id === item.connectionId : camera.signature_id === item.signatureId),
-            );
-            const who = cameras.value.find((camera) => camera.id === item.cameraId)?.character ?? item.cameraName;
+            const camera = cameras.value.find((candidate) => candidate.id === item.cameraId);
+            const who = camera?.character ?? item.cameraName;
+            const others = stillWatching(cameras.value, item, camera?.character ?? null);
             toast.warning(`🚫 ${who} doesn't see ${hole} any more`, {
-                description: others.length ? `Left the grid, or a window is over it. ${others[0].name} still watches it.` : 'Left the grid, or a window is over it. Nobody watches that hole now.',
+                description: `Left the grid, or a window is over it. ${others.length ? `Still watching: ${others.join(', ')}.` : 'Nobody watches that hole now.'}`,
                 duration: 20_000,
             });
         }
