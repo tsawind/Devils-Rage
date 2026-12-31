@@ -39,6 +39,7 @@ final readonly class StopRageRollAction
             'rage_roll_scanning' => false,
             'rage_roll_collapsed_at' => null,
             'rage_roll_collapsed_by' => null,
+            'rage_roll_old_static' => null,
         ]);
 
         $this->mapBroadcaster->metadataUpdated($map);

@@ -1,6 +1,8 @@
 import { focusedClipboard } from '@/lib/popOut';
 import { useCombat } from '@/composables/combat/useCombat';
 import { useClipboardSetting } from '@/composables/useClipboardSetting';
+import { newStaticDeclined } from '@/composables/useRageRoll';
+import { useShowMap } from '@/composables/useShowMap';
 import { getTypesByCategory, signatureCategories } from '@/const/signatures';
 import { displayAlias, staticSlotFor, staticSlotAlias } from '@/lib/alias';
 import { visibleBookmarkName } from '@/lib/bookmark';
@@ -164,6 +166,7 @@ export function certaintyInputFor(store: MapStore, system: TMapSolarsystem) {
 /** Mounted once with the map: runs the requested checks as the updates arrive. */
 export function useStaticCertainty(store: MapStore): void {
     const { clipboardAllowed } = useClipboardSetting();
+    const page = useShowMap();
     // Combat mode never stops you with a popup: the static is marked and keeps its name.
     const { is_combat } = useCombat();
     const wormholeCategoryId = signatureCategories.find((category) => category.code === 'wormhole')?.id ?? null;
@@ -238,6 +241,9 @@ export function useStaticCertainty(store: MapStore): void {
         requested.delete(mapSolarsystemId);
         const system = store.systems.get(mapSolarsystemId);
         if (!system || !system.solarsystem.statics?.length) return;
+        // The roll's "New Alpha?" asks about this one (and copies its bookmark), unless it was answered No.
+        const roll = store.meta.value?.rage_roll;
+        if (roll?.old_static && roll.solarsystem_id === system.solarsystem_id && page.props.selected_map_solarsystem?.id === system.id && newStaticDeclined.value !== (roll.collapsed_at ?? null)) return;
 
         const result = decideStatic(certaintyInputFor(store, system));
         // Patch 20: every static that is certain now (two statics can settle with one paste).

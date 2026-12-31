@@ -91,6 +91,9 @@ final class MapRageRollController extends Controller
         if ($removed === null) {
             return back();
         }
+        if (! $removed['chain']) {
+            return back()->notify('Roll timer started', message: sprintf('Old %s removed.', $removed['alias'] ?? 'static'));
+        }
 
         return back()->notify('Roll timer started', message: sprintf(
             'Old %s chain %s.',
@@ -114,21 +117,24 @@ final class MapRageRollController extends Controller
      */
     public function newStatic(RageRollNewStaticRequest $request, Map $map, NewStaticAction $action, MapBroadcaster $mapBroadcaster): RedirectResponse
     {
-        $old = Signature::query()->findOrFail($request->integer('old_signature_id'));
+        $old = $request->filled('old_signature_id') ? Signature::query()->findOrFail($request->integer('old_signature_id')) : null;
         $new = Signature::query()->findOrFail($request->integer('signature_id'));
-        $rolling = MapSolarsystem::query()->where('map_id', $map->id)->findOrFail($old->map_solarsystem_id);
+        $rolling = MapSolarsystem::query()->where('map_id', $map->id)->findOrFail(($old ?? $new)->map_solarsystem_id);
+        if ($old === null && $rolling->solarsystem_id !== $map->rage_roll_solarsystem_id) {
+            throw ValidationException::withMessages(['signature_id' => 'The new static has to be in the system being rolled.']);
+        }
 
         $result = $action->handle($rolling, $old, $new);
 
         // Patch 57: the new static is in: the roll timer is done.
-        if ($map->rage_roll_collapsed_at !== null) {
-            $map->update(['rage_roll_collapsed_at' => null, 'rage_roll_collapsed_by' => null]);
+        if ($map->rage_roll_collapsed_at !== null || $map->rage_roll_old_static !== null) {
+            $map->update(['rage_roll_collapsed_at' => null, 'rage_roll_collapsed_by' => null, 'rage_roll_old_static' => null]);
             $mapBroadcaster->metadataUpdated($map);
         }
 
         $message = $result['stamp'] !== null
             ? sprintf('The old chain is now %s@%s (%d system%s)%s.', $result['alias'], $result['stamp'], $result['stamped'], $result['stamped'] === 1 ? '' : 's', $result['hidden'] > 0 ? ', hidden' : ', still shown (pilot inside, pinned or another exit)')
-            : 'The old static was never jumped: its signature is gone.';
+            : ($old === null ? sprintf('%s is the new %s.', $new->signature_id ?? 'It', $result['alias'] ?? 'static') : 'The old static was never jumped: its signature is gone.');
 
         return back()->notify('New static', message: $message);
     }

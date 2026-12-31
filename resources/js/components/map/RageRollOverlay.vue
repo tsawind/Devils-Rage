@@ -2,7 +2,8 @@
 import RageRollDialog from '@/components/map/RageRollDialog.vue';
 import { Button } from '@/components/ui/button';
 import usePermission from '@/composables/usePermission';
-import { lastPaste, useRageRoll } from '@/composables/useRageRoll';
+import { lastPaste, newStaticDeclined, useRageRoll } from '@/composables/useRageRoll';
+import { requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { useRageRollWatcher } from '@/composables/useRageRollWatcher';
 import { useRollTimer, useRollTimerTone } from '@/composables/useRollTimer';
 import { useShowMap } from '@/composables/useShowMap';
@@ -103,7 +104,9 @@ watch(
         if (!paste || !canEdit.value || !rollingSystem.value || !selected) return;
         if (paste.mapSolarsystemId !== rollingSystem.value.id || selected.id !== paste.mapSolarsystemId) return;
         lastPaste.value = null;
-        const found = newStaticQuestion(paste.beforeIds, (selected.signatures ?? []) as TSignature[]);
+        const old = rageRoll.value?.old_static;
+        const gone = old ? { signature_id: old.signature_id, statics: (rollingSystem.value.solarsystem as { statics?: unknown[] | null }).statics?.length ?? 1 } : null;
+        const found = newStaticQuestion(paste.beforeIds, (selected.signatures ?? []) as TSignature[], gone);
         if (!found) return;
         question.value = found;
         oldPick.value = found.olds[0]?.id ?? null;
@@ -111,20 +114,34 @@ watch(
 );
 
 /** The name the old static goes by on the map (Alpha, A0…), for the question. */
-function staticName(signature: TSignature): string {
+function staticName(signature: { alias?: string | null; signature_id?: string | null }): string {
     return displayAlias(signature.alias) || signature.signature_id?.slice(0, 3) || 'the static';
 }
 
 function answer(candidate: TSignature): void {
-    if (oldPick.value === null) return;
+    const gone = rageRoll.value?.old_static ?? null;
+    if (oldPick.value === null && !gone) return;
     const old = question.value?.olds.find((signature) => signature.id === oldPick.value) ?? null;
     newStatic(oldPick.value, candidate.id);
     question.value = null;
-    copyNewStatic(candidate, old);
+    copyNewStatic(candidate, old ?? gone);
 }
 
+function decline(): void {
+    question.value = null;
+    newStaticDeclined.value = rageRoll.value?.collapsed_at ?? null;
+    if (rollingSystem.value) requestStaticCheck(rollingSystem.value.id);
+}
+
+/** What the question calls the static being replaced. */
+const oldName = computed(() => {
+    const olds = question.value?.olds ?? [];
+    if (olds.length === 1) return staticName(olds[0]);
+    return olds.length === 0 ? displayAlias(rageRoll.value?.old_static?.alias) || 'static' : 'static';
+});
+
 /** Patch 37: the new static takes the old one's name: copy its bookmark ("  Alpha XUY C6s"). */
-function copyNewStatic(candidate: TSignature, old: TSignature | null): void {
+function copyNewStatic(candidate: TSignature, old: Pick<TSignature, 'signature_id'> & Partial<TSignature> | null): void {
     const system = rollingSystem.value;
     if (!system || !old?.alias) return;
     const name = buildSignatureBookmark({
@@ -184,7 +201,7 @@ function copyNewStatic(candidate: TSignature, old: TSignature | null): void {
         aria-label="Did the static collapse?"
     >
         <p class="font-display font-bold tracking-wider text-red-400 uppercase">⚡ Collapsed?</p>
-        <p class="mt-1 text-xs text-stone-400">{{ collapsePrompt.name }} just came back. If that jump killed the static, the timer counts from that jump and the old chain is removed (unless someone's still in it).</p>
+        <p class="mt-1 text-xs text-stone-400">{{ collapsePrompt.name }} just came back. If that jump killed the static, the timer counts from that jump and the old static and its chain are removed (the chain stays while someone's in it).</p>
         <div class="mt-2 flex gap-2">
             <Button size="sm" class="bg-red-700 font-semibold text-white hover:bg-red-600" @click="confirmCollapse">Yes, start the timer</Button>
             <Button size="sm" variant="ghost" class="text-stone-300" @click="collapsePrompt = null">Not yet</Button>
@@ -197,9 +214,10 @@ function copyNewStatic(candidate: TSignature, old: TSignature | null): void {
         role="dialog"
         aria-label="New static?"
     >
-        <p class="font-display text-base font-bold tracking-wider text-red-400 uppercase">⚡ New {{ question.olds.length === 1 ? staticName(question.olds[0]) : 'static' }}?</p>
+        <p class="font-display text-base font-bold tracking-wider text-red-400 uppercase">⚡ New {{ oldName }}?</p>
         <p class="mt-1 text-xs text-stone-400">
-            Yes: the old one's chain keeps its names with a time stamp (e.g. Alpha~1958), its signature and pipe go, and the new signature takes the name.
+            <template v-if="question.olds.length === 0">Yes: the new signature takes the name {{ oldName }}. The old one is off the map already.</template>
+            <template v-else>Yes: the old one's chain keeps its names with a time stamp (e.g. Alpha~1958), its signature and pipe go, and the new signature takes the name.</template>
         </p>
         <div v-if="question.olds.length > 1" class="mt-2 flex flex-wrap gap-1">
             <span class="text-xs text-stone-400">Replacing:</span>
@@ -224,7 +242,7 @@ function copyNewStatic(candidate: TSignature, old: TSignature | null): void {
             >
                 Yes, {{ candidate.signature_id?.slice(0, 3) ?? 'this one' }}
             </Button>
-            <Button size="sm" variant="ghost" class="text-stone-300" @click="question = null">No</Button>
+            <Button size="sm" variant="ghost" class="text-stone-300" @click="decline()">No</Button>
         </div>
     </div>
 

@@ -30,7 +30,7 @@ export function useRollTimer() {
         router.post(
             MapRageRollController.collapsed(mapSlug.value).url,
             { at: atMs === null ? null : new Date(atMs).toISOString(), character_name: characterName, from_solarsystem_id: fromSolarsystemId },
-            { preserveScroll: true, preserveState: true, only: ['map'] },
+            { preserveScroll: true, preserveState: true, only: ['map', 'selected_map_solarsystem', 'notification'] },
         );
     }
 
