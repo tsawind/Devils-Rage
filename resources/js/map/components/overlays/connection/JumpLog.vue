@@ -148,6 +148,7 @@ const chipClass = (kind: TKind, on: boolean) =>
                     </span>
                     <i v-else class="text-muted-foreground">manual</i>
                     <span v-if="jump.ship_type_name" class="text-muted-foreground"> · {{ jump.ship_type_name }}</span>
+                    <span v-else-if="jump.character_name" class="text-amber-300/80" title="EVE hasn't said which ship it was (what the mapper had can't fit through this hole). It fills in by itself, or type its mass."> · ship not known</span>
                     <span v-if="jump.edited_by_name" class="text-amber-400" :title="`Changed by hand by ${jump.edited_by_name}`"> ✎ {{ pilotName(jump.edited_by_name) }}</span>
                 </div>
                 <div v-if="jump.options.length && !jump.is_manual" class="mt-0.5 flex flex-wrap gap-0.5">

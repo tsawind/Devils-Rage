@@ -6,7 +6,7 @@ namespace App\Actions\MapConnections;
 
 use App\Enums\MassStatus;
 use App\Models\MapConnection;
-use App\Models\Wormhole;
+use App\Support\JumpMass;
 
 /**
  * Patch 33: logged jumps can prove a hole's status. A hole spawns with its type's mass
@@ -54,7 +54,9 @@ final readonly class InferMassStatusFromJumpsAction
             return false;
         }
 
+        $connection->statusFromLog = isset($changes['mass_status']);
         $connection->update($changes);
+        $connection->statusFromLog = false;
         if (isset($changes['mass_status'])) {
             $connection->signatures()->update(['mass_status' => $changes['mass_status']]);
         }
@@ -62,15 +64,41 @@ final readonly class InferMassStatusFromJumpsAction
         return true;
     }
 
+    /**
+     * 31 Dec: a jump was corrected or taken off. What the log said then can be too much now: a
+     * status only the log set goes back to what's left of the proof, and "should have rolled" goes.
+     * A status someone set by hand stays.
+     */
+    public function afterCorrection(MapConnection $connection): bool
+    {
+        $connection->refresh();
+        $current = $connection->mass_status instanceof MassStatus ? $connection->mass_status : MassStatus::tryFrom((string) $connection->mass_status);
+        if ($connection->mass_status_from_log && $this->severity($current) > 1) {
+            $total = $this->totalMass($connection);
+            $logged = (int) $connection->jumps()->sum('mass');
+            $proven = match (true) {
+                $total === null => $current,
+                $logged >= $total * self::CRITICAL_SHARE => MassStatus::Critical,
+                $logged >= $total * self::REDUCED_SHARE => MassStatus::Reduced,
+                default => MassStatus::Fresh,
+            };
+            if ($this->severity($proven) < $this->severity($current)) {
+                $connection->statusFromLog = true;
+                $connection->update(['mass_status' => $proven, 'mass_status_from_log' => true]);
+                $connection->statusFromLog = false;
+                $connection->signatures()->update(['mass_status' => $proven]);
+                $this->handle($connection);
+
+                return true;
+            }
+        }
+
+        return $this->handle($connection);
+    }
+
     private function totalMass(MapConnection $connection): ?float
     {
-        $typed = $connection->signatures()
-            ->whereNotNull('wormhole_id')
-            ->with('wormhole:id,name,total_mass')
-            ->get()
-            ->map(fn ($signature): ?Wormhole => $signature->wormhole)
-            ->first(fn (?Wormhole $wormhole): bool => $wormhole instanceof Wormhole && ! str_starts_with(mb_strtoupper($wormhole->name), 'K162'));
-        $wormhole = $typed ?? ($connection->wormhole_id !== null ? Wormhole::query()->find($connection->wormhole_id) : null);
+        $wormhole = JumpMass::typeOf($connection);
         $total = $wormhole?->total_mass;
 
         return $total !== null && $total > 0 ? (float) $total : null;

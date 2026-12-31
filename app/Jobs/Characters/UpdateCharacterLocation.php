@@ -161,6 +161,7 @@ final class UpdateCharacterLocation implements ShouldQueue
                 $location->solar_system_id,
                 $ship->ship_type_id,
                 $ship->ship_name,
+                shipJustRead: true,
             );
         } catch (Throwable $exception) {
             Log::warning(sprintf('Failed to record connection jump for character %d', $characterStatus->character_id), [

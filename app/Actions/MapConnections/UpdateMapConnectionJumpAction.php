@@ -16,7 +16,7 @@ use App\Support\Actor;
  */
 final readonly class UpdateMapConnectionJumpAction
 {
-    public function __construct(private BroadcastMapConnectionAction $broadcastMapConnection) {}
+    public function __construct(private BroadcastMapConnectionAction $broadcastMapConnection, private InferMassStatusFromJumpsAction $inferMassStatus) {}
 
     /**
      * @param  JumpCorrectionData  $data
@@ -64,6 +64,7 @@ final readonly class UpdateMapConnectionJumpAction
         $attributes['edited_by_name'] = Actor::name();
 
         $jump->update($attributes);
+        $this->inferMassStatus->afterCorrection($connection);
 
         $this->broadcastMapConnection->handle($connection);
 
