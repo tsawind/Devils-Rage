@@ -10,6 +10,8 @@ import { jsonFetch } from '@/lib/jsonFetch';
 import { countsText, eveClock, hasScannedShip, type TScan } from '@/lib/watchBoard';
 import { signatureParser } from '@/lib/SignatureParser';
 import { signatureToast as toast } from '@/lib/signatureToast';
+import { serverAway } from '@/lib/serverReconnect';
+import { keepPaste } from '@/map/actions/pasteSignatures';
 import { hasStructureLink, linkedSystemName, readCopiedText } from '@/lib/structureText';
 import { pasteSignatures } from '@/map/api';
 import { tryUseMapStore } from '@/map/store/mapStore';
@@ -49,6 +51,12 @@ export function useDesktopAppScans(): void {
                 });
                 if (solarsystemId && heldWayBack.value?.alt?.solarsystemId === solarsystemId) void copyHeldWayBack();
             };
+            // 31 Dec: the mapper is away: a system jumped into meanwhile isn't on the map yet.
+            if (!system && where && serverAway.value) {
+                scan.claimed = true;
+                keepPaste(where, `${scan.character_name}'s system`, signatures);
+                return;
+            }
             if (!system) {
                 scan.toasted = true;
                 // The open system as a one-click way out when the pilot's location isn't known here.

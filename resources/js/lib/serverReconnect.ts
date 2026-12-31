@@ -1,5 +1,7 @@
 import { router } from '@inertiajs/vue3';
+import { ref } from 'vue';
 import { toast } from 'vue-sonner';
+import { savedMapAt } from '@/lib/mapCopy';
 
 /**
  * Patch 48: while the mapper restarts (a deploy, EVE downtime jobs, a server reboot) the proxy
@@ -25,7 +27,24 @@ const HEALTH_URL = '/up';
 const TOAST_ID = 'server-reconnect';
 let reconnecting = false;
 
-async function mapperAnswers(): Promise<boolean> {
+/** 31 Dec: the mapper isn't answering: jumps and scans are kept on this PC meanwhile (outbox.ts). */
+export const serverAway = ref(false);
+
+/** Asks to be told once when the mapper turns out to be away. */
+const listeners = new Set<() => void>();
+export function onServerAway(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
+/** What to say while it's away: on a map you can go on; anywhere else you wait. */
+export function awayText(onMap: boolean, savedAt: string | null): { title: string; description: string } {
+    if (!onMap) return { title: 'Mapper restarting', description: 'Reconnecting by itself, the page reloads when it is back.' };
+    const from = savedAt ? `This is the map from ${new Date(savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, kept on this PC. ` : '';
+    return { title: 'The mapper is away', description: `${from}Jumps and signature pastes are kept and go in when it's back. Leave other changes until then.` };
+}
+
+export async function mapperAnswers(): Promise<boolean> {
     try {
         const response = await fetch(HEALTH_URL, { cache: 'no-store', credentials: 'same-origin' });
         return response.ok;
@@ -38,11 +57,21 @@ async function mapperAnswers(): Promise<boolean> {
 export function waitForServer(): void {
     if (reconnecting || typeof window === 'undefined') return;
     reconnecting = true;
+    serverAway.value = true;
+    for (const listener of listeners) listener();
     const started = Date.now();
-    toast.loading('Mapper restarting', { id: TOAST_ID, description: 'Reconnecting by itself, the page reloads when it is back.', duration: Infinity });
+    const text = awayText(/^\/maps\/[^/]+\/?$/.test(window.location.pathname), savedMapAt());
+    let back = false;
+    const say = (): void => {
+        if (!back) toast.loading(text.title, { id: TOAST_ID, description: text.description, duration: Infinity });
+    };
+    say();
+    // On the kept copy this runs before the page is drawn, so nobody hears it yet.
+    setTimeout(say, 1_500);
 
     const check = async (): Promise<void> => {
         if (await mapperAnswers()) {
+            back = true;
             toast.success('Mapper is back', { id: TOAST_ID, description: 'Reloading…', duration: 3_000 });
             // A moment for the rest of the mapper (websockets, workers) to come up too.
             setTimeout(() => window.location.reload(), 2_000);
@@ -67,4 +96,6 @@ export function initServerReconnect(): void {
     router.on('networkError', () => {
         waitForServer();
     });
+    // The copy kept on this PC was opened: the mapper didn't answer.
+    if (savedMapAt()) waitForServer();
 }
