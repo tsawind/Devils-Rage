@@ -13,7 +13,7 @@ use App\Models\MapConnectionJump;
  */
 final readonly class DeleteMapConnectionJumpAction
 {
-    public function __construct(private BroadcastMapConnectionAction $broadcastMapConnection) {}
+    public function __construct(private BroadcastMapConnectionAction $broadcastMapConnection, private InferMassStatusFromJumpsAction $inferMassStatus) {}
 
     public function handle(MapConnectionJump $jump): void
     {
@@ -22,6 +22,7 @@ final readonly class DeleteMapConnectionJumpAction
         $jump->delete();
 
         if ($connection instanceof MapConnection) {
+            $this->inferMassStatus->afterCorrection($connection);
             $this->broadcastMapConnection->handle($connection);
         }
     }

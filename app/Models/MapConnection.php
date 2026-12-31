@@ -106,6 +106,12 @@ final class MapConnection extends Model
     /**
      * Patch 32: a new mass status starts a new jump log (only jumps since then count).
      */
+    /**
+     * 31 Dec: the jump log is setting the status now. Reduced → critical, both by the log, changes
+     * nothing in mass_status_from_log, and was taken for set by hand by whoever jumped.
+     */
+    public bool $statusFromLog = false;
+
     protected static function booted(): void
     {
         self::saving(fn (MapConnection $connection) => LifeMarks::apply($connection));
@@ -131,7 +137,7 @@ final class MapConnection extends Model
             if ($connection->exists && $connection->isDirty('mass_status')) {
                 $connection->mass_status_updated_at = now()->toImmutable();
                 // Patch 33: set by hand unless the jump log set it.
-                if (! $connection->isDirty('mass_status_from_log')) {
+                if (! $connection->isDirty('mass_status_from_log') && ! $connection->statusFromLog) {
                     $connection->mass_status_from_log = false;
                 }
                 // Patch 37: who set it (the "Reduced by X at 09:20" line); nobody when the log did.

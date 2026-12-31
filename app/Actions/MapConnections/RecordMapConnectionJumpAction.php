@@ -5,17 +5,15 @@ declare(strict_types=1);
 namespace App\Actions\MapConnections;
 
 use App\Enums\ConnectionType;
-use App\Models\Character;
+use App\Jobs\Characters\SettleJumpShip;
 use App\Models\CharacterStatus;
 use App\Models\Map;
 use App\Models\MapConnection;
 use App\Models\MapConnectionJump;
 use App\Models\MapSolarsystem;
-use App\Models\MapUserSetting;
-use App\Models\ShipProfile;
 use App\Models\Solarsystem;
+use App\Support\JumpMass;
 use App\Support\MassSessions;
-use App\Models\Type;
 use App\Utilities\StargatePairDetector;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -42,6 +40,7 @@ final readonly class RecordMapConnectionJumpAction
         int $to_solarsystem_id,
         ?int $ship_type_id,
         ?string $ship_name,
+        bool $shipJustRead = false,
     ): void {
         $from_solarsystem = Solarsystem::query()->find($from_solarsystem_id);
         $to_solarsystem = Solarsystem::query()->find($to_solarsystem_id);
@@ -64,24 +63,10 @@ final readonly class RecordMapConnectionJumpAction
             return;
         }
 
-        // Patch 34: HICs / Odysseus log as if their Zero-Point Mass Entangler were on.
-        // Patch 37: a ship profile (its real fit) logs its cold or hot mass, by the pilot's JUMPING HOT switch.
-        $user_id = Character::query()->whereKey($character_id)->value('user_id');
-        $profile = $ship_type_id === null ? null : ShipProfile::query()->where('character_id', $character_id)->where('ship_type_id', $ship_type_id)->first();
-        // Patch 53: a fit read from another ship of this type (the old one was lost): the bare hull until it's read again.
         $shipItemId = CharacterStatus::query()->where('character_id', $character_id)->value('ship_item_id');
-        if ($profile instanceof ShipProfile && ! $profile->fitsShip($shipItemId === null ? null : (int) $shipItemId)) {
-            $profile = null;
-        }
-
         foreach ($maps as $map) {
-            $setting = $user_id === null ? null : MapUserSetting::query()->where('map_id', $map->id)->where('user_id', $user_id)->first(['jumping_hot', 'jumping_thread', 'jumping_by_character']);
-            // Patch 53: the character's pop-out switches when it has its own.
-            $switches = $setting instanceof MapUserSetting ? $setting->jumpingFor($character_id) : ['hot' => false, 'thread' => false];
-            $hot = $switches['hot'];
-            $thread = $switches['thread'];
-            $mass = $profile instanceof ShipProfile ? $profile->jumpMass($hot, $thread) : Type::loggedJumpMass($ship_type_id);
-            $this->recordJumpOnMap($map, $character_id, $from_solarsystem_id, $to_solarsystem_id, $ship_type_id, $ship_name, $mass, $hot, $thread);
+            ['mass' => $mass, 'hot' => $hot, 'thread' => $thread] = JumpMass::of($map, $character_id, $ship_type_id, $shipItemId === null ? null : (int) $shipItemId);
+            $this->recordJumpOnMap($map, $character_id, $from_solarsystem_id, $to_solarsystem_id, $ship_type_id, $ship_name, $mass, $hot, $thread, $shipJustRead);
         }
         // 30 Nov: a watching client that left its system stops watching there.
         \App\Support\CameraPilots::moved($character_id, $to_solarsystem_id);
@@ -97,6 +82,7 @@ final readonly class RecordMapConnectionJumpAction
         int $mass,
         bool $hot = false,
         bool $thread = false,
+        bool $shipJustRead = false,
     ): void {
         $connection = $this->findConnection($map->id, $from_solarsystem_id, $to_solarsystem_id);
 
@@ -108,6 +94,13 @@ final readonly class RecordMapConnectionJumpAction
             return;
         }
 
+        // 31 Dec: a ship from before the jump that can't fit through this hole isn't the one that
+        // jumped: not known (and no mass) until EVE has said which one it was.
+        if (! $shipJustRead && JumpMass::tooBig($connection, $ship_type_id)) {
+            [$ship_type_id, $ship_name, $mass] = [null, null, 0];
+        }
+
+        $planned = null;
         // Patch 37: a running mass plan: this jump logs the plan's mass for this pilot's step.
         if ($connection instanceof MapConnection) {
             $planned = MassSessions::followPlan($connection, $character_id, $from_solarsystem_id);
@@ -128,6 +121,9 @@ final readonly class RecordMapConnectionJumpAction
             'is_hot' => $hot,
             'is_thread' => $thread,
         ]);
+        if (! $shipJustRead) {
+            SettleJumpShip::dispatch($jump->id, $planned !== null && $planned > 0)->delay(now()->addSeconds(SettleJumpShip::WAIT_SECONDS));
+        }
         // 30 Nov: our own jump: the hole's camera events of the last minute were us.
         \App\Support\CameraPilots::jumped($jump);
 
