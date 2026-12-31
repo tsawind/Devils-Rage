@@ -260,19 +260,24 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
 }
 
 export function speakTargetAcquired(delayMs = 350): void {
+    speakCallout(TARGET_CALLOUT, { delayMs, rate: 0.92, pitch: 0.6 });
+}
+
+/** Say a line out loud, in the call-out voice; a new line replaces the one being said. */
+function speakCallout(text: string, { delayMs, rate, pitch }: { delayMs: number; rate: number; pitch: number }): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     const speak = () => {
         const synth = window.speechSynthesis;
         synth.cancel();
-        const utterance = new SpeechSynthesisUtterance(TARGET_CALLOUT);
+        const utterance = new SpeechSynthesisUtterance(text);
         const voice = pickCalloutVoice(synth.getVoices());
         if (voice) {
             utterance.voice = voice;
             utterance.lang = voice.lang;
         }
         utterance.volume = soundVolume;
-        utterance.rate = 0.92;
-        utterance.pitch = 0.6;
+        utterance.rate = rate;
+        utterance.pitch = pitch;
         synth.speak(utterance);
     };
     window.setTimeout(speak, delayMs);
@@ -282,6 +287,31 @@ export function speakTargetAcquired(delayMs = 350): void {
 export function playTargetAcquired(): void {
     playRageHitSound();
     speakTargetAcquired();
+}
+
+/**
+ * 31 Dec (Tsa: "That thing scared me! Said target acquired. It really needs to say like 60 minutes
+ * till timer"): a notice that isn't a target: two soft notes, then what it is, in a calm voice.
+ */
+export function playNotice(text: string): void {
+    const out = soundOut(0.35);
+    if (out) {
+        const { ctx, master, t } = out;
+        [523.25, 659.25].forEach((pitch, i) => {
+            const at = t + i * 0.22;
+            const note = ctx.createOscillator();
+            const gain = ctx.createGain();
+            note.type = 'sine';
+            note.frequency.value = pitch;
+            gain.gain.setValueAtTime(0.0001, at);
+            gain.gain.exponentialRampToValueAtTime(0.6, at + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, at + 0.7);
+            note.connect(gain).connect(master);
+            note.start(at);
+            note.stop(at + 0.75);
+        });
+    }
+    speakCallout(text, { delayMs: 800, rate: 1, pitch: 1 });
 }
 
 /**
