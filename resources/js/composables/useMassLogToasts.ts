@@ -46,14 +46,14 @@ type TWatching = { id: number; name: string; character: string | null; detect: b
  * Who else watches that hole, by character. 31 Dec: another camera of the same character (its
  * overview) left with it.
  */
-export function stillWatching(cameras: readonly TWatching[], hole: { cameraId: number; connectionId: number | null; signatureId: number | null }, character: string | null): string[] {
+export function stillWatching(cameras: readonly TWatching[], hole: { cameraId: number; connectionId: number | null; signatureId?: number | null }, character: string | null): string[] {
     const there = cameras.filter(
         (camera) =>
             camera.id !== hole.cameraId &&
             camera.detect &&
             !camera.blind_since &&
             (character === null || camera.character !== character) &&
-            (hole.connectionId !== null ? camera.map_connection_id === hole.connectionId : camera.signature_id === hole.signatureId),
+            (hole.connectionId !== null ? camera.map_connection_id === hole.connectionId : camera.signature_id === (hole.signatureId ?? null)),
     );
     return [...new Set(there.map((camera) => camera.character ?? camera.name))];
 }
