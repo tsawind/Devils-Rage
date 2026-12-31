@@ -111,7 +111,12 @@ Route::group([
     Route::post('sp-farm/{characterId}/delete', [SpFarmController::class, 'destroy'])->whereNumber('characterId')->name('devilsrage.spfarm.delete');
 
     Route::get('fleet-readiness', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'index'])->name('devilsrage.readiness');
-    Route::post('fleet-readiness', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'store'])->name('devilsrage.readiness.store');
+    // 31 Dec: the Fleet planner: several fleets, the corp's and your own.
+    Route::post('fleets', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'store'])->name('devilsrage.fleets.store');
+    Route::post('fleets/skill-plan', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'skillPlan'])->name('devilsrage.fleets.skillplan');
+    Route::get('fleets/{fleet}', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'show'])->whereNumber('fleet')->name('devilsrage.fleets.show');
+    Route::post('fleets/{fleet}', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'update'])->whereNumber('fleet')->name('devilsrage.fleets.update');
+    Route::post('fleets/{fleet}/delete', [\DevilsRage\Seat\Http\Controllers\FleetReadyController::class, 'destroy'])->whereNumber('fleet')->name('devilsrage.fleets.delete');
     Route::get('skill-plans', [SkillPlansController::class, 'index'])->name('devilsrage.skillplans.index');
     Route::post('skill-plans', [SkillPlansController::class, 'store'])->name('devilsrage.skillplans.store');
     Route::get('skill-plans/{plan}', [SkillPlansController::class, 'show'])->name('devilsrage.skillplans.show');

@@ -5,250 +5,240 @@ declare(strict_types=1);
 namespace DevilsRage\Seat\Http\Controllers;
 
 use CryptaTech\Seat\Fitting\Models\Fitting;
-use DevilsRage\Seat\Fits\EsiFitConverter;
-use DevilsRage\Seat\Models\Account;
-use DevilsRage\Seat\Models\Setting;
+use DevilsRage\Seat\Models\Fleet;
+use DevilsRage\Seat\Models\SkillPlan;
 use DevilsRage\Seat\Services\ExtractionValue;
+use DevilsRage\Seat\Services\FleetReadiness;
 use DevilsRage\Seat\Services\JitaPrices;
-use DevilsRage\Seat\Services\OmegaStatus;
+use DevilsRage\Seat\Services\Leadership;
 use DevilsRage\Seat\Services\ViewAs;
-use DevilsRage\Seat\Skills\FleetMatch;
-use DevilsRage\Seat\Skills\SkillCheck;
-use DevilsRage\Seat\Skills\SkillMath;
+use DevilsRage\Seat\Services\ViewMode;
+use DevilsRage\Seat\Skills\FleetShips;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
-use Seat\Eveapi\Models\Assets\CharacterAsset;
-use Seat\Eveapi\Models\Character\CharacterInfo;
-use Seat\Eveapi\Models\Character\CharacterSkill;
-use Seat\Eveapi\Models\Clones\CharacterImplant;
 use Seat\Web\Http\Controllers\Controller;
 use Seat\Web\Models\User;
 
 /**
- * 30 Dec: Fleet readiness: a fleet you set up (10 Vargurs, 1 Claymore, …) against your accounts:
- * who flies what with the least left to train, and what each still needs: skills (time, injectors),
- * the ship, implants. Admins can put several members together.
+ * 30 Dec: Fleet readiness: a fleet against your accounts: who flies what with the least left to
+ * train, and what each still needs.
+ *
+ * 31 Dec (Tsa: "Do the fleet planner too"): the Fleet planner: several saved fleets side by side,
+ * the corp's and your own, against everyone (leaders) or yourself, and a skill plan out of any fit.
  */
 class FleetReadyController extends Controller
 {
-    /** What a new page offers (Tsa's second group, 29 Dec): hull => how many. You pick the fits. */
-    private const START = ['Vargur' => 10, 'Claymore' => 1, 'Broadsword' => 1, 'Bifrost' => 1];
+    /**
+     * Ideas to begin with: names, ships and numbers from what Tsa wrote down (24 to 30 Dec). Never
+     * a fit: each says "pick the fit" until somebody does.
+     */
+    private const IDEAS = [
+        'C6 sites, second group' => [['Vargur', 10], ['Claymore', 1], ['Broadsword', 1], ['Bifrost', 1]],
+        'C6 sites, minimum' => [['Vargur', 3], ['Claymore', 1]],
+        'Home site, two sieges' => [['Naglfar', 2], ['Naglfar Fleet Issue', 1]],
+        'One-pass roll' => [['Devoter', 14]],
+    ];
 
-    private const MAX_SHIPS = 40;
-
-    public function index(Request $request, SkillCheck $skills, OmegaStatus $omega, JitaPrices $prices): View
+    /** Every fleet at a glance. */
+    public function index(Request $request, FleetReadiness $readiness, Leadership $leadership): View
     {
         /** @var User $me */
         $me = auth()->user();
-        $admin = ViewAs::isAdmin($me);
-        $members = $admin ? ViewAs::members() : [];
-        $chosen = $admin ? array_values(array_intersect(array_map('intval', (array) $request->query('who', [])), array_keys($members))) : [];
-        $userIds = $chosen === [] ? [(int) $me->id] : $chosen;
-
-        $fits = Fitting::query()->with('ship')->orderBy('name')->get();
-        $lines = $this->lines($request, $me);
-
-        // Every account, and each character that isn't in one, stands for one pilot at a time.
-        $accounts = Account::query()->whereIn('user_id', $userIds)->with('characters')->ordered()->get();
-        $omegaStatus = $omega->forAccounts($accounts);
-        $groups = [];
-        $labels = [];
-        $taken = [];
-        foreach ($accounts as $account) {
-            $ids = $account->characters->pluck('character_id')->map(fn ($id): int => (int) $id)->all();
-            if ($ids === []) {
-                continue;
-            }
-            $key = 'a'.$account->id;
-            $groups[$key] = $ids;
-            $taken = [...$taken, ...$ids];
-            $state = $omegaStatus[$account->id]['state'] ?? null;
-            $labels[$key] = ['name' => (string) $account->nickname, 'owner' => (string) ($members[(int) $account->user_id] ?? ''), 'omega' => in_array($state, ['ok', 'soon', 'auto'], true)];
-        }
-        foreach (User::query()->whereIn('id', $userIds)->get() as $user) {
-            foreach (array_diff(array_map('intval', $user->associatedCharacterIds()), $taken) as $id) {
-                $groups['c'.$id] = [$id];
-                $labels['c'.$id] = ['name' => 'not in an account', 'owner' => (string) ($members[(int) $user->id] ?? ''), 'omega' => null];
-            }
-        }
+        $leader = $this->seesEveryone($me, $leadership);
         $onlyOmega = $request->boolean('omega');
-        if ($onlyOmega) {
-            $groups = array_filter($groups, fn (string $key): bool => $labels[$key]['omega'] === true, ARRAY_FILTER_USE_KEY);
+        $members = $this->members($me, $leader);
+
+        $fleets = $this->visible($me)->get();
+        $cards = [];
+        foreach ($fleets as $fleet) {
+            $everyone = $leader && $fleet->user_id === null;
+            $crew = $readiness->crew($everyone ? array_keys($members) : [(int) $me->id], $members, $onlyOmega);
+            $cards[] = ['fleet' => $fleet, 'everyone' => $everyone, 'match' => $readiness->match($fleet->ships ?? [], $crew), 'total' => array_sum(array_column($fleet->ships ?? [], 'count'))];
         }
-        $characterIds = array_values(array_unique(array_merge([], ...array_values($groups))));
-        // SeAT has to know a character's skills to say anything about it.
-        $totalSp = CharacterSkill::query()->whereIn('character_id', $characterIds)->groupBy('character_id')
-            ->selectRaw('character_id, SUM(skillpoints_in_skill) as total')->pluck('total', 'character_id');
-        $known = array_values(array_filter($characterIds, fn (int $id): bool => isset($totalSp[$id])));
-
-        $seats = [];
-        $status = [];
-        $missing = [];
-        $modules = [];
-        $hulls = [];
-        $picked = $lines === [] ? collect() : Fitting::query()->with(['items', 'ship'])->whereIn('fitting_id', array_keys($lines))->get()->keyBy('fitting_id');
-        $needed = [];
-        foreach ($lines as $fitId => $count) {
-            $fit = $picked->get($fitId);
-            if ($fit === null) {
-                continue;
-            }
-            $key = 'f'.$fitId;
-            $items = $fit->items->where('flag', '!=', EsiFitConverter::FLAG_CARGO);
-            $required = $skills->requiredFor($items->pluck('type_id')->push($fit->ship_type_id)->map(fn ($id): int => (int) $id)->unique()->values()->all());
-            $needed += array_fill_keys(array_keys($required), true);
-            $status[$key] = $skills->compare($known, $required);
-            $missing[$key] = array_map(fn (array $row): float => (float) $row['missing_points'], $status[$key]);
-            $modules[$key] = $items->reject(fn ($item): bool => in_array((int) $item->flag, [EsiFitConverter::FLAG_DRONE_BAY, EsiFitConverter::FLAG_FIGHTER_BAY], true))
-                ->groupBy('type_id')->map(fn (Collection $same): int => (int) $same->sum('quantity'))->all();
-            $hulls[$key] = (int) $fit->ship_type_id;
-            array_push($seats, ...array_fill(0, $count, $key));
-        }
-        $seats = array_slice($seats, 0, self::MAX_SHIPS);
-
-        $names = CharacterInfo::query()->whereIn('character_id', $known)->pluck('name', 'character_id');
-        $skillNames = $skills->names(array_keys($needed));
-        $ships = $this->ships($known, $hulls, $modules);
-        $implants = CharacterImplant::query()->whereIn('character_id', $known)->selectRaw('character_id, COUNT(*) as n')->groupBy('character_id')->pluck('n', 'character_id');
-        $injector = (float) ($prices->get([ExtractionValue::TYPE_INJECTOR])[ExtractionValue::TYPE_INJECTOR]['sell'] ?? 0);
-
-        $rows = [];
-        foreach (FleetMatch::assign($seats, $groups, $missing) as $seat) {
-            $fit = $picked->get((int) substr($seat['seat'], 1));
-            $id = $seat['character_id'];
-            $row = ['fit' => (string) $fit->name, 'hull' => (string) ($fit->ship->typeName ?? ''), 'hull_id' => $hulls[$seat['seat']], 'account' => $seat['account'] === null ? null : $labels[$seat['account']], 'character_id' => $id];
-            if ($id !== null) {
-                $need = $status[$seat['seat']][$id];
-                $row += [
-                    'name' => (string) ($names[$id] ?? $id),
-                    'missing_points' => $need['missing_points'],
-                    'seconds' => $need['seconds'],
-                    'injectors' => SkillMath::injectorsFor((int) $totalSp[$id], $need['missing_points']),
-                    'skills' => $need['missing'],
-                    'text' => SkillMath::planText($need['missing'], $skillNames, $this->trained($id, array_keys($need['missing']))),
-                    'ship' => $ships[$seat['seat']][$id] ?? null,
-                    'implants' => (int) ($implants[$id] ?? 0),
-                ];
-            }
-            $rows[] = $row;
-        }
-
-        $flying = array_filter($rows, fn (array $row): bool => $row['character_id'] !== null);
 
         return view('devilsrage::readiness.index', [
-            'fits' => $fits,
-            'lines' => $lines,
-            'start' => $lines === [] ? self::START : [],
-            'rows' => $rows,
-            'skillNames' => $skillNames,
-            'injectorPrice' => $injector,
-            'admin' => $admin,
+            'cards' => $cards,
+            'leader' => $leader,
+            'canCorp' => $leadership->isLeader($me),
+            'onlyOmega' => $onlyOmega,
+            'ideas' => array_diff_key(self::IDEAS, array_flip($fleets->pluck('name')->all())),
+        ]);
+    }
+
+    /** One fleet: change it, see who sits where, and who could. */
+    public function show(Request $request, Fleet $fleet, FleetReadiness $readiness, Leadership $leadership, JitaPrices $prices): View
+    {
+        /** @var User $me */
+        $me = auth()->user();
+        abort_unless($this->maySee($fleet, $me), 404);
+        $leader = $this->seesEveryone($me, $leadership);
+        $members = $this->members($me, $leader);
+        $everyone = array_keys($members);
+
+        $chosen = $leader ? array_values(array_intersect(array_map('intval', (array) $request->query('who', [])), $everyone)) : [];
+        if ($chosen === []) {
+            $chosen = $leader && $fleet->user_id === null ? $everyone : [(int) $me->id];
+        }
+        // The form shows a change before it's saved.
+        $trying = $request->has('fit') || $request->has('hull');
+        $ships = $trying ? FleetShips::read((array) $request->query('fit', []), (array) $request->query('count', []), (array) $request->query('hull', [])) : ($fleet->ships ?? []);
+        $onlyOmega = $request->boolean('omega');
+
+        $crew = $readiness->crew($chosen, $members, $onlyOmega);
+        $match = $readiness->match($ships, $crew);
+        // Everyone's hangars are for directors, as on the Assets page; your own are always yours.
+        $own = array_map('intval', $me->associatedCharacterIds());
+        $details = $readiness->details($match, $crew, $leadership->isDirector($me) ? $crew['known'] : $own);
+        $flying = array_filter($details['rows'], fn (array $row): bool => $row['character_id'] !== null);
+
+        return view('devilsrage::readiness.show', [
+            'fleet' => $fleet,
+            'ships' => $ships,
+            'trying' => $trying && $ships !== ($fleet->ships ?? []),
+            'fits' => Fitting::query()->with('ship')->orderBy('name')->get(),
+            'match' => $match,
+            'rows' => $details['rows'],
+            'skillNames' => $details['skill_names'],
+            'common' => FleetShips::common(array_column($flying, 'skills')),
+            'injectorPrice' => (float) ($prices->get([ExtractionValue::TYPE_INJECTOR])[ExtractionValue::TYPE_INJECTOR]['sell'] ?? 0),
+            'leader' => $leader,
             'members' => $members,
             'chosen' => $chosen,
             'onlyOmega' => $onlyOmega,
-            'unknown' => count($characterIds) - count($known),
+            'unknown' => $crew['unknown'],
+            'mayEdit' => $this->mayEdit($fleet, $me, $leadership),
+            'canPlan' => $leadership->canManagePlans($me),
             'totals' => [
-                'ships' => count($rows),
-                'ready' => count(array_filter($flying, fn (array $row): bool => $row['skills'] === [])),
-                'empty' => count($rows) - count($flying),
+                'ships' => array_sum(array_column($ships, 'count')),
                 'injectors' => array_sum(array_column($flying, 'injectors')),
-                'no_ship' => count(array_filter($flying, fn (array $row): bool => $row['ship'] === null)),
+                'no_ship' => count(array_filter($flying, fn (array $row): bool => $row['ship_known'] && $row['ship'] === null)),
                 'no_implants' => count(array_filter($flying, fn (array $row): bool => $row['implants'] === 0)),
             ],
         ]);
     }
 
-    /** Keep this fleet as yours: the page opens with it. */
-    public function store(Request $request): RedirectResponse
+    /** A new fleet: empty, or one of the ideas (ships and numbers, the fits still to pick). */
+    public function store(Request $request, Leadership $leadership): RedirectResponse
     {
+        /** @var User $me */
+        $me = auth()->user();
         $data = $request->validate([
-            'fit' => ['required', 'array', 'max:12'],
-            'fit.*' => ['nullable', 'integer'],
-            'count' => ['required', 'array', 'max:12'],
-            'count.*' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_SHIPS],
+            'name' => ['required', 'string', 'max:80'],
+            'corp' => ['nullable', 'boolean'],
+            'idea' => ['nullable', 'string', 'max:80'],
+        ], ['name.required' => 'Give the fleet a name.']);
+        $corp = (bool) ($data['corp'] ?? false) && $leadership->isLeader($me);
+        $ships = array_map(fn (array $ship): array => ['fit' => 0, 'hull' => $ship[0], 'count' => $ship[1]], self::IDEAS[$data['idea'] ?? ''] ?? []);
+        $fleet = Fleet::query()->create([
+            'user_id' => $corp ? null : $me->id,
+            'name' => trim($data['name']),
+            'ships' => $ships,
+            'position' => (int) Fleet::query()->max('position') + 1,
         ]);
-        Setting::write($this->key(auth()->user()), (string) json_encode($this->read($data['fit'], $data['count'])));
 
-        return redirect()->route('devilsrage.readiness')->with('success', 'Saved. This page opens with this fleet now.');
+        return redirect()->route('devilsrage.fleets.show', $fleet)->with('success', $ships === [] ? 'Made. Add its ships.' : 'Made. Now pick the exact fit for each ship.');
     }
 
-    private function key(User $user): string
+    public function update(Request $request, Fleet $fleet, Leadership $leadership): RedirectResponse
     {
-        return 'fleet_ready_'.$user->id;
+        /** @var User $me */
+        $me = auth()->user();
+        abort_unless($this->mayEdit($fleet, $me, $leadership), 403);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:80'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'fit' => ['nullable', 'array', 'max:'.(FleetShips::MAX_LINES + 5)],
+            'fit.*' => ['nullable', 'integer'],
+            'count' => ['nullable', 'array', 'max:'.(FleetShips::MAX_LINES + 5)],
+            'count.*' => ['nullable', 'integer', 'min:0', 'max:'.FleetShips::MAX_SHIPS],
+            'hull' => ['nullable', 'array', 'max:'.(FleetShips::MAX_LINES + 5)],
+            'hull.*' => ['nullable', 'string', 'max:60'],
+        ], ['name.required' => 'Give the fleet a name.']);
+        $fleet->update([
+            'name' => trim($data['name']),
+            'notes' => $data['notes'] ?? null,
+            'ships' => FleetShips::read($data['fit'] ?? [], $data['count'] ?? [], $data['hull'] ?? []),
+        ]);
+
+        return redirect()->route('devilsrage.fleets.show', $fleet)->with('success', 'Saved.');
+    }
+
+    public function destroy(Fleet $fleet, Leadership $leadership): RedirectResponse
+    {
+        /** @var User $me */
+        $me = auth()->user();
+        abort_unless($this->mayEdit($fleet, $me, $leadership), 403);
+        $fleet->delete();
+
+        return redirect()->route('devilsrage.readiness')->with('success', sprintf('"%s" removed.', $fleet->name));
     }
 
     /**
-     * @param  array<int|string, mixed>  $fits
-     * @param  array<int|string, mixed>  $counts
-     * @return array<int, int> fit id => how many
+     * A skill plan out of a corp fit: exactly what its ship and modules ask for, nothing guessed on
+     * top. Made again for the same fit, it's brought up to date.
      */
-    private function read(array $fits, array $counts): array
+    public function skillPlan(Request $request, FleetReadiness $readiness, Leadership $leadership): RedirectResponse
     {
-        $lines = [];
-        foreach ($fits as $index => $fit) {
-            $count = min(self::MAX_SHIPS, (int) ($counts[$index] ?? 0));
-            if ((int) $fit > 0 && $count > 0) {
-                $lines[(int) $fit] = ($lines[(int) $fit] ?? 0) + $count;
+        abort_unless($leadership->canManagePlans(auth()->user()), 403);
+        $data = $request->validate(['fit' => ['required', 'integer', 'min:1']]);
+        $fit = Fitting::query()->with('ship')->where('fitting_id', $data['fit'])->firstOrFail();
+        $required = $readiness->requirements((int) $data['fit']);
+        if ($required === []) {
+            return back()->withErrors(['fit' => 'SeAT knows no skills for that fit.']);
+        }
+
+        $name = mb_substr(($fit->ship->typeName ?? 'Ship').': '.trim((string) $fit->name), 0, 80);
+        $plan = DB::transaction(function () use ($name, $required): SkillPlan {
+            $plan = SkillPlan::query()->updateOrCreate(['name' => $name], ['description' => 'From the fit: the least it takes to use the ship and every module. Support skills are not in it.', 'created_by' => auth()->id()]);
+            $plan->skills()->delete();
+            $position = 0;
+            foreach ($required as $skillId => $level) {
+                $plan->skills()->create(['skill_id' => $skillId, 'level' => $level, 'position' => $position++]);
             }
-        }
 
-        return $lines;
+            return $plan;
+        });
+
+        return redirect()->route('devilsrage.skillplans.show', $plan)->with('success', sprintf('Skill plan "%s" made from the fit: %d skills.', $name, count($required)));
+    }
+
+    /** Leaders look at the whole corp, unless they switched to seeing only their own. */
+    private function seesEveryone(User $me, Leadership $leadership): bool
+    {
+        return $leadership->isLeader($me) && ! ViewMode::ownOnly();
     }
 
     /**
-     * The fleet asked for: from the form, else the saved one. Never a fit you didn't pick.
-     *
-     * @return array<int, int> fit id => how many
+     * @return array<int, string>
      */
-    private function lines(Request $request, User $me): array
+    private function members(User $me, bool $leader): array
     {
-        if ($request->has('fit')) {
-            return $this->read((array) $request->query('fit'), (array) $request->query('count'));
-        }
-        $saved = json_decode((string) Setting::read($this->key($me), '[]'), true);
+        $members = ViewAs::members();
 
-        return is_array($saved) ? array_filter(array_map('intval', $saved), fn (int $count): bool => $count > 0) : [];
+        return $leader ? $members + [(int) $me->id => (string) ($members[(int) $me->id] ?? 'You')] : [(int) $me->id => (string) ($members[(int) $me->id] ?? 'You')];
     }
 
     /**
-     * Each character's own ship that's closest to a fit: its name, and how much of the fit is on it.
-     *
-     * @param  list<int>  $characterIds
-     * @param  array<string, int>  $hulls  fit key => ship type
-     * @param  array<string, array<int, int>>  $modules  fit key => type => how many
-     * @return array<string, array<int, array{percent: int, name: string}>> fit key => character => ship
+     * @return \Illuminate\Database\Eloquent\Builder<Fleet>
      */
-    private function ships(array $characterIds, array $hulls, array $modules): array
+    private function visible(User $me)
     {
-        $ships = CharacterAsset::query()->whereIn('character_id', $characterIds)->whereIn('type_id', array_values(array_unique($hulls)))
-            ->get(['item_id', 'character_id', 'type_id', 'is_singleton', 'name']);
-        $on = [];
-        foreach (DB::table('character_assets')->whereIn('location_id', $ships->pluck('item_id'))->where('location_flag', 'like', '%Slot%')->get(['location_id', 'type_id']) as $row) {
-            $on[(int) $row->location_id][(int) $row->type_id] = ($on[(int) $row->location_id][(int) $row->type_id] ?? 0) + 1;
-        }
-        $out = [];
-        foreach ($hulls as $key => $hull) {
-            foreach ($ships->where('type_id', $hull) as $ship) {
-                $percent = FleetMatch::fitted($modules[$key], $on[(int) $ship->item_id] ?? []);
-                if ($percent > ($out[$key][(int) $ship->character_id]['percent'] ?? -1)) {
-                    $out[$key][(int) $ship->character_id] = ['percent' => $percent, 'name' => (string) $ship->name];
-                }
-            }
-        }
-
-        return $out;
+        return Fleet::query()
+            ->where(fn ($query) => $query->whereNull('user_id')->orWhere('user_id', $me->id))
+            ->orderByRaw('user_id is not null')
+            ->orderBy('position')
+            ->orderBy('id');
     }
 
-    /**
-     * @param  list<int>  $skillIds
-     * @return array<int, int>
-     */
-    private function trained(int $characterId, array $skillIds): array
+    private function maySee(Fleet $fleet, User $me): bool
     {
-        return $skillIds === [] ? [] : CharacterSkill::query()->where('character_id', $characterId)->whereIn('skill_id', $skillIds)
-            ->pluck('trained_skill_level', 'skill_id')->map(fn ($level): int => (int) $level)->all();
+        return $fleet->user_id === null || $fleet->user_id === (int) $me->id;
+    }
+
+    private function mayEdit(Fleet $fleet, User $me, Leadership $leadership): bool
+    {
+        return $fleet->user_id === null ? $leadership->isLeader($me) : $fleet->user_id === (int) $me->id;
     }
 }
