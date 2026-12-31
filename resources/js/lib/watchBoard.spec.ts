@@ -1,4 +1,4 @@
-import { countsText, dueWarnings, hasScannedShip, pilotFrom, unwatchedDoors, visitorVerdict, type TBoardTimer, type TVisitor } from '@/lib/watchBoard';
+import { countsText, dueWarnings, hasScannedShip, pilotFrom, spokenWarnings, unwatchedDoors, visitorVerdict, type TBoardTimer, type TVisitor } from '@/lib/watchBoard';
 import { describe, expect, it } from 'vitest';
 
 const end = Date.parse('2026-12-30T17:30:00Z');
@@ -23,6 +23,22 @@ describe('timer warnings', () => {
         expect(minutes(59.5, new Set([first.key]))).toEqual([]);
         const moved = { ...timer, timer_at: '2026-12-30T17:31:00Z' };
         expect(dueWarnings([moved], end - 58.5 * 60_000, new Set([first.key]))).toHaveLength(1);
+    });
+});
+
+describe('a timer warning said out loud', () => {
+    const say = (before: number, fields: Partial<TBoardTimer> = {}) => spokenWarnings(dueWarnings([{ ...timer, ...fields }], end - before * 60_000, new Set()));
+
+    it('says how long, which timer and whose', () => {
+        expect(say(60, { state: 'armor_timer', name: 'J145523 - The Factory' })).toBe('60 minutes till armor timer. The Factory.');
+        expect(say(15)).toBe('15 minutes till hull timer. black hole.');
+        expect(say(5, { state: 'anchoring', name: null })).toBe('5 minutes till timer. fortizar.');
+        expect(say(0, { name: 'Gary' })).toBe('The hull timer is up now. Gary.');
+    });
+    it('says the minutes really left when the page opened late', () => expect(say(58, { name: 'Gary' })).toBe('58 minutes till hull timer. Gary.'));
+    it('says two at once one after the other', () => {
+        const both = dueWarnings([{ ...timer, name: 'Gary' }, { ...timer, id: 8, name: 'The Factory' }], end - 60 * 60_000, new Set());
+        expect(spokenWarnings(both)).toBe('60 minutes till hull timer. Gary. 60 minutes till hull timer. The Factory.');
     });
 });
 

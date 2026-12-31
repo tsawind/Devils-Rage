@@ -18,7 +18,7 @@ import { router } from '@inertiajs/vue3';
 import { CircleDashed, ImageUp, Loader2, Trash2, Volume1, Volume2, VolumeX, Waypoints, Workflow } from 'lucide-vue-next';
 import { useMapEffects } from '@/composables/useMapEffects';
 import { pulseKill } from '@/composables/useKillPulses';
-import { playKillSound, playScanTone, playTargetAcquired } from '@/lib/rageSound';
+import { playKillSound, playNotice, playScanTone, playTargetAcquired } from '@/lib/rageSound';
 import { KILL_SOUND_FAMILIES, MAX_SOUND_JUMPS, playDistanceKill, playKillAt, type TKillSoundFamily } from '@/lib/distanceSound';
 import { computed, ref, useTemplateRef, type Component } from 'vue';
 import { toast } from 'vue-sonner';
@@ -128,6 +128,7 @@ const soundTests: { label: string; play: () => void }[] = [
     { label: '💥 Kill', play: () => playKillSound(false) },
     { label: '☠ Capital kill', play: () => playKillSound(true) },
     { label: '⏱ Roll timer: SCAN', play: () => playScanTone() },
+    { label: '🛡 Structure timer', play: () => playNotice('60 minutes till armor timer.') },
 ];
 
 /** Patch 40: kill sounds by distance from home: test every distance, main chain and side chains. */

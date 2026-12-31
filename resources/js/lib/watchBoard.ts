@@ -50,7 +50,8 @@ export const WARN_AT = [60, 15, 5, 0] as const;
 /** A page opened, or woken up, later than this after a warning's moment stays quiet about it. */
 const LATE_MINUTES = 3;
 
-export type TTimerWarning = { key: string; timer: TBoardTimer; minutes: number };
+/** minutes: the mark it's for; left: the minutes really left (a page opened a bit later). */
+export type TTimerWarning = { key: string; timer: TBoardTimer; minutes: number; left: number };
 
 /** The warnings due now that weren't given yet (a changed timer warns again). */
 export function dueWarnings(timers: readonly TBoardTimer[], now: number, given: ReadonlySet<string>): TTimerWarning[] {
@@ -60,9 +61,21 @@ export function dueWarnings(timers: readonly TBoardTimer[], now: number, given: 
         const minutes = WARN_AT.find((mark) => left <= mark && left > mark - LATE_MINUTES);
         if (minutes === undefined) continue;
         const key = `${timer.id}@${timer.timer_at}#${minutes}`;
-        if (!given.has(key)) due.push({ key, timer, minutes });
+        if (!given.has(key)) due.push({ key, timer, minutes, left: minutes === 0 ? 0 : Math.max(1, Math.round(left)) });
     }
     return due;
+}
+
+/** 31 Dec: said out loud: "60 minutes till armor timer. The Factory." */
+export function spokenWarnings(warnings: readonly TTimerWarning[]): string {
+    return warnings
+        .map(({ timer, left }) => {
+            const which = timer.state === 'hull_timer' ? 'hull timer' : timer.state === 'armor_timer' ? 'armor timer' : 'timer';
+            // "J145523 - The Factory": the system's number is no use spoken.
+            const name = (timer.name ?? timer.kind).replace(/^J\d{6}\s*-\s*/i, '').trim();
+            return `${left > 0 ? `${left} minute${left === 1 ? '' : 's'} till ${which}` : `The ${which} is up now`}.${name ? ` ${name}.` : ''}`;
+        })
+        .join(' ');
 }
 
 /** "3× Loki, 2× Sabre". */

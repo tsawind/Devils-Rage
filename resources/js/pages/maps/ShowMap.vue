@@ -35,7 +35,7 @@ import { refreshCameraClients, useCameraClients } from '@/composables/useCameraC
 import { noteActivity, refreshCamerasSoon, startCameraFeed, stopCameraFeed, type TCameraActivityBroadcast } from '@/composables/useCameras';
 import { startWatchBoard, stopWatchBoard, refreshWatchBoardSoon } from '@/composables/useWatchBoard';
 import { playActivationTone } from '@/lib/rageSound';
-import { playTargetAcquired } from '@/lib/rageSound';
+import { playNotice } from '@/lib/rageSound';
 import { forgetMutedSystems, isSystemMuted } from '@/lib/mutedSystems';
 import { tryUseMapStore } from '@/map/store/mapStore';
 import { toast } from 'vue-sonner';
@@ -282,7 +282,7 @@ useOnClient(() =>
             duration: Infinity,
             closeButton: true,
         });
-        if (mapEffects.value.sounds) playTargetAcquired();
+        if (mapEffects.value.sounds) playNotice(`Home of ${event.home_of} is connected.`);
     }),
 );
 

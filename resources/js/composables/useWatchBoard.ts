@@ -1,7 +1,7 @@
 import WatchBoardController from '@/actions/App/Http/Controllers/WatchBoardController';
 import { jsonFetch } from '@/lib/jsonFetch';
-import { playTargetAcquired } from '@/lib/rageSound';
-import { dueWarnings, type TWatchBoard } from '@/lib/watchBoard';
+import { playNotice } from '@/lib/rageSound';
+import { dueWarnings, spokenWarnings, type TWatchBoard } from '@/lib/watchBoard';
 import { ref, shallowRef } from 'vue';
 import { toast } from 'vue-sonner';
 
@@ -43,16 +43,17 @@ export function refreshWatchBoardSoon(delayMs = 700): void {
 
 function check(): void {
     now.value = Date.now();
-    for (const { key, timer, minutes } of dueWarnings(board.value?.timers ?? [], now.value, given)) {
+    const warnings = dueWarnings(board.value?.timers ?? [], now.value, given);
+    for (const { key, timer, minutes, left } of warnings) {
         given.add(key);
         const what = timer.name ?? timer.kind;
-        toast.warning(minutes ? `⏱ ${timer.system}: ${what} comes out in ${minutes} min` : `⏱ ${timer.system}: ${what} is out now`, {
+        toast.warning(minutes ? `⏱ ${timer.system}: ${what} comes out in ${left} min` : `⏱ ${timer.system}: ${what} is out now`, {
             description: [timer.state === 'hull_timer' ? 'Hull timer' : timer.state === 'armor_timer' ? 'Armor timer' : null, timer.owner].filter(Boolean).join(' · '),
             duration: minutes > 5 ? 30_000 : Infinity,
             closeButton: true,
         });
-        if (soundsOn()) playTargetAcquired();
     }
+    if (warnings.length && soundsOn()) playNotice(spokenWarnings(warnings));
 }
 
 export function startWatchBoard(mapSlug: string, sounds: () => boolean): void {
