@@ -33,7 +33,7 @@ function mapperToken(Character $character, ?string $refresh = 'refresh', bool $a
     ]);
     // 30 Nov: a working login has every permission the mapper asks for now.
     if ($allScopes) {
-        EsiToken::query()->where('character_id', $character->id)->sole()->esiScopes()->sync(\App\Models\EsiScope::query()->where('is_default', true)->pluck('id'));
+        EsiToken::query()->where('character_id', $character->id)->sole()->esiScopes()->sync(App\Models\EsiScope::query()->where('is_default', true)->pluck('id'));
     }
 }
 
@@ -48,6 +48,7 @@ it('tells SeAT which characters have a working mapper login', function () {
         ->assertExactJson([
             'characters' => [(string) $in->id => true, (string) $lost->id => false, '999' => false],
             'known' => [(string) $in->id => true, (string) $lost->id => true, '999' => false],
+            'missing' => [(string) $in->id => []],
             'chat_log_off' => [],
         ]);
 });
@@ -55,7 +56,7 @@ it('tells SeAT which characters have a working mapper login', function () {
 it('asks for a new mapper login when it lacks a permission the mapper asks for now', function () {
     $old = Character::factory()->create();
     mapperToken($old, 'refresh', false);
-    \App\Models\EsiScope::query()->updateOrCreate(['name' => 'esi-universe.read_structures.v1'], ['is_default' => true]);
+    App\Models\EsiScope::query()->updateOrCreate(['name' => 'esi-universe.read_structures.v1'], ['is_default' => true]);
 
     getJson(route('seat-api.characters', ['ids' => (string) $old->id]), ['X-DR-Key' => SEAT_TEST_KEY])
         ->assertSuccessful()
@@ -71,6 +72,58 @@ it('tells SeAT which characters have EVE\'s Log Chat to File off (Patch 54)', fu
     getJson(route('seat-api.characters', ['ids' => "{$off->id},{$on->id},{$unknown->id}"]), ['X-DR-Key' => SEAT_TEST_KEY])
         ->assertSuccessful()
         ->assertJsonPath('chat_log_off', [(int) $off->id]);
+});
+
+it('tells SeAT what a login lacks, for an ally that shares less', function () {
+    $ally = Character::factory()->create();
+    App\Models\EsiScope::query()->updateOrCreate(['name' => 'esi-mail.send_mail.v1'], ['is_default' => true]);
+    mapperToken($ally);
+    EsiToken::query()->where('character_id', $ally->id)->sole()->esiScopes()->detach(App\Models\EsiScope::query()->where('name', 'esi-mail.send_mail.v1')->pluck('id'));
+
+    getJson(route('seat-api.characters', ['ids' => (string) $ally->id]), ['X-DR-Key' => SEAT_TEST_KEY])
+        ->assertJsonPath('characters.'.$ally->id, false)
+        ->assertJsonPath('missing.'.$ally->id, ['esi-mail.send_mail.v1']);
+});
+
+it('drops a character\'s logins when it is set to Public on SeAT', function () {
+    $public = Character::factory()->create();
+    $other = Character::factory()->create();
+    mapperToken($public);
+    mapperToken($other);
+
+    $this->postJson(route('seat-api.forget-character'), ['character' => $public->id])->assertUnauthorized();
+    $this->postJson(route('seat-api.forget-character'), ['character' => $public->id], ['X-DR-Key' => SEAT_TEST_KEY])->assertExactJson(['forgotten' => 1]);
+
+    expect(EsiToken::query()->pluck('character_id')->map(fn ($id): int => (int) $id)->all())->toBe([(int) $other->id])
+        ->and(Character::query()->find($public->id))->not->toBeNull();
+});
+
+it('asks EVE for no more than an ally shares', function () {
+    foreach (['esi-location.read_location.v1', 'esi-ui.write_waypoint.v1', 'esi-skills.read_skills.v1', 'esi-fleets.read_fleet.v1', 'esi-mail.send_mail.v1', 'esi-characters.read_standings.v1'] as $name) {
+        App\Models\EsiScope::query()->updateOrCreate(['name' => $name], ['is_default' => true]);
+    }
+    actingAs(User::factory()->create());
+
+    $response = get(route('characters.add-from-seat', ['return' => 'https://seat.example.test/devilsrage/your-accounts?done=1', 'share' => 'location,skills', 'character' => 77]));
+    $response->assertRedirect(route('eve.show', ['add_to_account' => 1]));
+    parse_str((string) parse_url((string) get(route('eve.show', ['add_to_account' => 1]))->headers->get('Location'), PHP_URL_QUERY), $asked);
+    $scopes = explode(' ', (string) $asked['scope']);
+
+    expect($scopes)->toContain('esi-location.read_location.v1', 'esi-ui.write_waypoint.v1', 'esi-skills.read_skills.v1')
+        ->not->toContain('esi-mail.send_mail.v1')
+        ->not->toContain('esi-fleets.read_fleet.v1')
+        ->not->toContain('esi-characters.read_standings.v1');
+
+    // A login started later on its own asks for everything again.
+    parse_str((string) parse_url((string) get(route('eve.show', ['add_to_account' => 1]))->headers->get('Location'), PHP_URL_QUERY), $later);
+    expect(explode(' ', (string) $later['scope']))->toContain('esi-mail.send_mail.v1');
+});
+
+it('sends a pilot the mapper knows back to SeAT when signed out here, and lets a new one in', function () {
+    $return = 'https://seat.example.test/devilsrage/your-accounts?done=1';
+
+    get(route('characters.add-from-seat', ['return' => $return, 'known' => 1]))->assertRedirect($return.'&mapper=signed-out')->assertSessionMissing('redirect_to');
+    get(route('characters.add-from-seat', ['return' => $return]))->assertRedirect(route('eve.show'))->assertSessionHas('redirect_to', $return);
 });
 
 it('answers SeAT only with the shared key', function () {
