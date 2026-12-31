@@ -16,10 +16,16 @@ use Throwable;
  */
 final class LoginReturn
 {
-    /** Session key: the My accounts login in progress, {account: int|null, public: bool}. */
+    /**
+     * Session key: the login in progress, {account: int|null, public: bool}; from Your accounts also
+     * {level, scopes, groups, mapper: bool, at: int} (30 Dec: go on to the mapper's login).
+     */
     public const PENDING = 'devilsrage.login';
 
-    /** Session key: the character that just logged in, {character_id: int, account: int|null, public: bool}. */
+    /** A login given up on isn't mixed up with one started later. */
+    private const FORGET_AFTER_SECONDS = 1800;
+
+    /** Session key: the character that just logged in, {character_id: int, account: int|null, public: bool, level: string|null, scopes: list<string>|null}. */
     public const DONE = 'devilsrage.login_done';
 
     public static function listen(): void
@@ -44,10 +50,18 @@ final class LoginReturn
         }
         $session = $request->session();
         $pending = $session->pull(self::PENDING);
+        if (is_array($pending) && isset($pending['at']) && time() - (int) $pending['at'] > self::FORGET_AFTER_SECONDS) {
+            $pending = null;
+        }
         $signedIn = auth()->check();
 
         // Only a pilot adding a character to their own SeAT login (not someone logging in).
         if (! $signedIn && $pending === null) {
+            return;
+        }
+
+        // SeAT can save the same login twice in one go: the first one had the details.
+        if ($pending === null && (int) ($session->get(self::DONE)['character_id'] ?? 0) === (int) $token->character_id) {
             return;
         }
 
@@ -56,7 +70,15 @@ final class LoginReturn
             'character_id' => (int) $token->character_id,
             'account' => $account,
             'public' => is_array($pending) && ! empty($pending['public']),
+            'level' => is_array($pending) ? ($pending['level'] ?? null) : null,
+            'scopes' => is_array($pending) ? ($pending['scopes'] ?? null) : null,
         ]);
+        if ($signedIn && is_array($pending) && ! empty($pending['mapper'])) {
+            $next = app(MapperStep::class)->after((int) $token->character_id, $pending['groups'] ?? null, array_map('intval', auth()->user()->associatedCharacterIds()));
+            if ($next !== null) {
+                $session->put('url.intended', $next);
+            }
+        }
         if ($signedIn && ! $session->has('url.intended')) {
             $session->put('url.intended', route('devilsrage.accounts.index'));
         }

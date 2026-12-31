@@ -25,6 +25,9 @@ final class LoginStatus
     /** @var list<int> Patch 54: characters the desktop app saw with EVE's "Log Chat to File" off (from the last mapper() answer). */
     private array $chatLogOff = [];
 
+    /** @var list<int> */
+    private array $known = [];
+
     /**
      * SeAT login state per character id: ok, expired (log in again), scopes (permissions missing:
      * log in again to add them) or missing (never logged in to SeAT).
@@ -67,9 +70,11 @@ final class LoginStatus
      *
      * @param  list<int>  $characterIds
      * @param  list<int>  $publicOnly  for these, any mapper login counts (no tracking wanted)
+     * @param  array<int, list<string>>  $allies  30 Dec: what these share (AccessScopes groups): their
+     *                                            mapper login needs those permissions only
      * @return array<int, bool>|null
      */
-    public function mapper(array $characterIds, array $publicOnly = []): ?array
+    public function mapper(array $characterIds, array $publicOnly = [], array $allies = []): ?array
     {
         $key = (string) config('devilsrage.bot_api_key', '');
         $url = rtrim((string) config('devilsrage.mapper_url', ''), '/');
@@ -89,6 +94,8 @@ final class LoginStatus
             }
             $answer = (array) $response->json('characters', []);
             $known = (array) $response->json('known', []);
+            $missing = (array) $response->json('missing', []);
+            $this->known = array_map('intval', array_keys(array_filter($known)));
             $this->chatLogOff = array_values(array_map('intval', (array) $response->json('chat_log_off', [])));
         } catch (Throwable $e) {
             Log::warning('devilsrage: could not ask the mapper about logins: '.$e->getMessage());
@@ -101,9 +108,40 @@ final class LoginStatus
             $status[$id] = in_array($id, $publicOnly, true)
                 ? (bool) ($known[(string) $id] ?? $answer[(string) $id] ?? false)
                 : (bool) ($answer[(string) $id] ?? false);
+            if (! $status[$id] && isset($allies[$id]) && array_key_exists((string) $id, $missing)) {
+                $status[$id] = array_filter((array) $missing[(string) $id], fn (string $scope): bool => in_array(AccessScopes::groupOf($scope), $allies[$id], true)) === [];
+            }
         }
 
         return $status;
+    }
+
+    /**
+     * 30 Dec: of the characters last asked about with mapper(), the ones that ever logged in there.
+     *
+     * @return list<int>
+     */
+    public function known(): array
+    {
+        return $this->known;
+    }
+
+    /**
+     * 30 Dec: a character set to Public shares nothing with the mapper either: its logins there go.
+     */
+    public function forgetInMapper(int $characterId): void
+    {
+        $key = (string) config('devilsrage.bot_api_key', '');
+        $url = rtrim((string) config('devilsrage.mapper_url', ''), '/');
+        if (strlen($key) < 32 || $url === '') {
+            return;
+        }
+        try {
+            Http::timeout(4)->acceptJson()->withHeaders(['X-DR-Key' => $key, 'User-Agent' => "Devil's Rage SeAT plugin"])
+                ->post($url.'/seat-api/forget-character', ['character' => $characterId]);
+        } catch (Throwable $e) {
+            Log::warning('devilsrage: the mapper did not drop a public character: '.$e->getMessage());
+        }
     }
 
     /**

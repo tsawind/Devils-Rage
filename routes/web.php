@@ -110,10 +110,12 @@ Route::get('seat-api/asset-routes', [\App\Http\Controllers\Seat\SeatAssetRoutesC
 Route::post('seat-api/asset-watch', [\App\Http\Controllers\Seat\SeatAssetRoutesController::class, 'watch'])->middleware('throttle:120,1')->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('seat-api.asset-watch');
 Route::post('seat-api/asset-waypoint', [\App\Http\Controllers\Seat\SeatAssetWaypointController::class, 'store'])->middleware('throttle:120,1')->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('seat-api.asset-waypoint');
 
-Route::middleware('auth')->group(function () {
-    // Patch 49: "add to the mapper" from SeAT's My accounts, back to SeAT afterwards.
-    Route::get('characters/add-from-seat', [SeatCharactersController::class, 'create'])->name('characters.add-from-seat');
+// Patch 49: "add to the mapper" from SeAT's My accounts, back to SeAT afterwards. 30 Dec: SeAT's own
+// login comes straight on here, also for a new pilot who has no mapper login yet.
+Route::get('characters/add-from-seat', [SeatCharactersController::class, 'create'])->middleware('throttle:120,1')->name('characters.add-from-seat');
+Route::post('seat-api/forget-character', [SeatCharactersController::class, 'forget'])->middleware('throttle:120,1')->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->name('seat-api.forget-character');
 
+Route::middleware('auth')->group(function () {
     Route::get('settings', [SettingsController::class, 'show'])->name('settings.show');
     // Patch 39: a guest's name in the mapper.
     Route::put('guest-name', [GuestNameController::class, 'update'])->name('guest-name.update');

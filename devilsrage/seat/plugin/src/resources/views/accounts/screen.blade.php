@@ -7,9 +7,9 @@
       $seatOk = in_array($seat, ['ok', 'public'], true);
       return ['seat' => $seat, 'mapper' => $mapper, 'ok' => $seatOk && $mapper !== false];
   };
-  $screenBack = route('devilsrage.your-accounts', ['done' => 1]);
-  $mapperAdd = fn (bool $public = false): string => $mapperUrl.'/characters/add-from-seat?return='.urlencode($screenBack).($public ? '&public=1' : '');
-  $seatLogin = fn ($account, bool $public = false): string => route('devilsrage.accounts.login', array_filter([$account?->id, 'screen' => 1, 'public' => $public ? 1 : null]));
+  // 30 Dec: one login per character. SeAT's goes on to the mapper's by itself (MapperStep).
+  $mapperAdd = fn (int $id, ?array $groups): string => \DevilsRage\Seat\Services\MapperStep::url($id, $groups, $mapperKnown ?? false);
+  $seatLogin = fn ($account, string $level = 'devil'): string => route('devilsrage.accounts.login', array_filter([$account?->id, 'screen' => 1, 'level' => $level]));
   $cards = [];
   $total = 0;
   $ready = 0;
@@ -20,20 +20,27 @@
           $st = $link->external ? ['seat' => 'external', 'mapper' => null, 'ok' => true] : $statusOf((int) $link->character_id);
           // Patch 74: an ally / partial character only needs the mapper when it shares its location.
           $level = $link->accessLevel();
-          $sharesLocation = ! in_array($level, ['ally', 'partial'], true) || in_array('location', \DevilsRage\Seat\Services\AccessScopes::groupsOf((array) $link->access_scopes, $allScopes), true);
+          $shareGroups = $level === 'ally' ? \DevilsRage\Seat\Services\AccessScopes::groupsOf((array) $link->access_scopes, $allScopes) : null;
+          // 30 Dec: Public shares nothing with the mapper either.
+          $sharesLocation = $level === 'devil' || ($level === 'ally' && in_array('location', $shareGroups, true));
           if (! $sharesLocation && ! $link->external) {
               $st['mapper'] = null;
               $st['ok'] = in_array($st['seat'], ['ok', 'public'], true);
           }
-          $rows[] = ['link' => $link, 'st' => $st];
+          $seatBad = ! $link->external && ! in_array($st['seat'], ['ok', 'public'], true);
+          $needs = array_values(array_filter([$seatBad ? 'SeAT' : null, $st['mapper'] === false ? 'the mapper' : null]));
+          $go = match (true) {
+              $needs === [] => null,
+              ! $seatBad => $mapperAdd((int) $link->character_id, $shareGroups),
+              $level === 'ally' => route('devilsrage.accounts.login-access', $link),
+              default => $seatLogin($account, $level),
+          };
+          $rows[] = ['link' => $link, 'st' => $st, 'needs' => $needs, 'go' => $go, 'shares' => $shareGroups ?? []];
           if (! $link->external) {
               $total++;
               $ready += $st['ok'] ? 1 : 0;
-              if (! in_array($st['seat'], ['ok', 'public'], true)) {
-                  $steps[] = ['kind' => 'seat', 'name' => $link->displayName(), 'url' => in_array($level, ['ally', 'partial'], true) ? route('devilsrage.accounts.login-access', $link) : $seatLogin($account, $level === 'public')];
-              }
-              if ($st['mapper'] === false) {
-                  $steps[] = ['kind' => 'mapper', 'name' => $link->displayName(), 'url' => $mapperAdd($link->public_only)];
+              if ($go !== null) {
+                  $steps[] = ['name' => $link->displayName(), 'where' => implode(', then ', $needs), 'url' => $go];
               }
           }
       }
@@ -43,13 +50,15 @@
       $total++;
       $ready += $statusOf((int) $character->character_id)['ok'] ? 1 : 0;
   }
-  $labels = [
-      'ok' => ['SeAT ✓', 'ok', 'SeAT login works, with everything it chose to share'],
-      'public' => ['Public only', 'pub', 'Logged in with public data only: proves it is yours, shares nothing else'],
-      'scopes' => ['SeAT renew', 'todo', 'SeAT login is missing permissions: log it in again'],
-      'expired' => ['SeAT expired', 'bad', 'SeAT login expired: log it in again'],
-      'missing' => ['SeAT add', 'todo', 'Not logged in to SeAT'],
-      'external' => ['Not verified', 'muted', 'Added by name, never logged in: public data only'],
+  $why = [
+      'scopes' => 'SeAT: permissions missing',
+      'expired' => 'SeAT: login expired',
+      'missing' => 'SeAT: not logged in',
+  ];
+  $levels = [
+      'devil' => ['Devil', 'Shares everything SeAT and the mapper use'],
+      'ally' => ['Ally', 'Shares location, skills, fits, fleets and kills. Nothing else.'],
+      'public' => ['Public', 'Proves it\'s yours. We only see name, corp and alliance.'],
   ];
 @endphp
 <html lang="en">
@@ -104,7 +113,7 @@
   .phead .name { font-size: 17px; font-weight: 600; }
   .hint { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-bottom: 10px; }
   .hint input { background: #101014; border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; width: 260px; }
-  .row { display: grid; grid-template-columns: 18px 34px minmax(0, 1fr) 110px 100px 92px 22px; gap: 8px; align-items: center; padding: 7px 4px; border-bottom: 1px solid #222228; }
+  .row { display: grid; grid-template-columns: 18px 34px minmax(130px, 1fr) minmax(90px, .9fr) 78px 118px 84px 20px; gap: 5px 8px; align-items: center; padding: 7px 4px; border-bottom: 1px solid #222228; }
   .row .cn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row .cn .where { display: block; font-size: 11px; color: var(--muted); }
   .row .cn .where.space { color: var(--warn); }
@@ -247,7 +256,48 @@
   body:not(.advanced) .adv-only { display: none !important; }
   .said-err { display: block; width: 100%; background: #3a1416; color: var(--bad); font-weight: 700; font-size: 15px; border-radius: 6px; padding: 8px 10px; margin-top: 6px; }
   .errors { background: #3a1416; color: var(--bad); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
-  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .row { grid-template-columns: 18px 30px minmax(0,1fr) 90px 80px; } .row select, .row .x { display: none; } }
+  /* 30 Dec (Tsa: "clean that page up"): a character is one line; what isn't needed every day folds away. */
+  .row > .grip, .row > .pp, .row > .cn, .row > .pills, .row > .st, .row > form.corp, .row > form.ask, .row > .access > select.lvl { grid-row: 1; }
+  .row > .grip { grid-column: 1; } .row > .pp { grid-column: 2; } .row > .cn { grid-column: 3; } .row > .st { grid-column: 6; } .row > form.corp { grid-column: 7; } .row > form.ask { grid-column: 8; }
+  .row > .pills { grid-column: 4; margin: 0; }
+  .row > .pills.open { grid-column: 3 / -1; grid-row: auto; }
+  .row > .access { display: contents; }
+  .row > .access > select.lvl { grid-column: 5; width: 100%; font-size: 12px; padding: 2px 4px; }
+  .row > .access > .shares { grid-column: 3 / -1; font-size: 11.5px; display: none; }
+  .advanced .row.lvl-ally > .access > .shares { display: block; }
+  .row > .access > .shares.err { display: block; color: var(--bad); }
+  .row > .access > .btn { grid-column: 3 / -1; justify-self: start; }
+  .row > .access:not(:has(> select.lvl)) { display: flex; flex-wrap: wrap; grid-column: 3 / -1; }
+  .row.lvl-ally select.lvl { color: #8fbcff; } .row.lvl-public select.lvl { color: #c4a5f9; }
+  .row.incog > .cn { grid-column: 3 / -1; } .row.incog > .incog-box { grid-column: 3 / -1; }
+  .row > .chatlog, .row > .profs, .row > .charinfo { margin-top: 0; }
+  body:not(.advanced) .row > details.profs { display: none; }
+  .st { text-align: center; font-size: 12px; line-height: 1.25; }
+  .st .good { color: var(--ok); }
+  .st .btn { background: #3a2c12; border-color: #6b5120; color: var(--warn); }
+  .st small { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .menu { position: relative; }
+  .menu > summary { list-style: none; } .menu > summary::-webkit-details-marker { display: none; }
+  .menu > div { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 270px; background: var(--card2); border: 1px solid #3a3a44; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.5); }
+  .menu input { accent-color: var(--red-hi); vertical-align: -2px; }
+  .pcbox summary .pc-soon { margin: 0; } .pcbox summary > .grow { flex: 1; }
+  .fixbar { background: #2a2110; border: 1px solid #5a4314; border-radius: 8px; padding: 8px 12px; margin: 4px 0 8px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .steps { margin: 0 0 10px; }
+  .adder { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 4px 6px 28px; }
+  .seg { display: inline-flex; border: 1px solid #3a3a44; border-radius: 6px; overflow: hidden; }
+  .seg button { background: none; border: 0; border-right: 1px solid #3a3a44; padding: 5px 13px; cursor: pointer; color: var(--muted); }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: #2c2c34; color: #fff; font-weight: 600; }
+  .seg button[data-level="ally"][aria-pressed="true"] { background: #16335e; } .seg button[data-level="public"][aria-pressed="true"] { background: #38235e; }
+  .adder .say { width: 100%; font-size: 12px; color: var(--muted); }
+  .fold { border-top: 1px solid #222228; padding: 8px 4px; font-size: 12.5px; }
+  .fold > summary { cursor: pointer; color: var(--muted); }
+  .fold > summary:hover { color: var(--text); }
+  .fold > summary .fold-note { color: var(--warn); }
+  .fold > .in { padding: 10px 4px 2px; }
+  .fold .groups { margin: 0; padding: 0; border: 0; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .row { grid-template-columns: 18px 30px minmax(0,1fr) 0 74px 104px 0 0; } .row form.corp, .row form.ask, .row .pills { display: none; } }
   /* 24 Dec (Tsa: dropdowns were grey on white, hard to read): every select and its list dark. */
   select, select option { background: #101014; color: #e2e2e8; color-scheme: dark; }
   select:disabled { color: #8a8a92; }
@@ -269,29 +319,29 @@
     <span class="muted">{{ $ready }} of {{ $total }} ready</span>
     <div class="bar" title="Logged in to SeAT and the mapper"><div style="width: {{ $total ? round(100 * $ready / $total) : 0 }}%"></div></div>
     <span style="flex: 1"></span>
-    <a class="btn" href="{{ route('devilsrage.accounts.index') }}" title="The full page in SeAT: launch groups, Omega, MCT, PLEX">More in SeAT</a>
     <button class="btn" type="button" id="next-account" title="Logs you out of EVE's login page, so the next login asks for the next account's username and password">Next EVE account</button>
     <button class="btn" type="button" id="new-account-btn">+ New account</button>
-  </div>
-  <div class="opts">
-    <label title="Hide accounts that are Alpha, whose Omega ended, or with no Omega known (Ω ?)"><input type="checkbox" id="opt-alpha"> Hide Alpha accounts</label>
-    <label title="In the app: show each account's EVE login name next to its number (from its last login on this PC; this PC only)"><input type="checkbox" id="opt-login"> Show EVE login names</label>
-    <label title="Edit, archive or delete what's set up: each character's ticks, profiles and settings files, incognito characters and this PC's other characters"><input type="checkbox" id="opt-advanced"> Advanced editing / deleting</label>
-    <span class="lvl-key" title="The ring on a portrait says how much that character shares"><span><i style="background:#3d8bfd"></i>Ally</span><span><i style="background:#a370f7"></i>Public</span><span><i style="background:var(--bad)"></i>Spy</span></span>
+    <details class="menu" id="opts">
+      <summary class="btn">Options ▾</summary>
+      <div>
+        <label title="Hide accounts that are Alpha, whose Omega ended, or with no Omega known (Ω ?)"><input type="checkbox" id="opt-alpha"> Hide Alpha accounts</label>
+        <label title="In the app: show each account's EVE login name next to its number (from its last login on this PC; this PC only)"><input type="checkbox" id="opt-login"> Show EVE login names</label>
+        <label title="Edit, archive or delete what's set up: each character's ticks, profiles and settings files, incognito characters and this PC's other characters"><input type="checkbox" id="opt-advanced"> Advanced editing / deleting</label>
+        <a class="btn sm" href="{{ route('devilsrage.accounts.index') }}" title="The full page in SeAT: launch groups, Omega, MCT, PLEX">More in SeAT</a>
+      </div>
+    </details>
   </div>
 
   {{-- 18 Dec (Tsa: one Your accounts page; the launcher scan and the spy signs belong on it): this
        PC's EVE launcher summary and spy check, only in the app. The app reads them from this PC and
        hands them to this page only; nothing here is sent to SeAT. --}}
-  <details class="pcbox" id="pc-box" open hidden>
-    <summary><b>This PC</b> <span class="muted" id="pc-line">asking the app…</span></summary>
-    <div class="pc-soon" id="pc-soon"></div>
+  <details class="pcbox" id="pc-box" hidden>
+    <summary title="Click to open or close"><b>This PC</b> <span class="muted" id="pc-line">asking the app…</span><span class="pc-soon" id="pc-soon"></span><span class="chip todo" id="pc-decide" hidden></span><span class="muted" id="pc-said" style="font-size: 12px"></span><span class="grow"></span>
+      <button class="btn sm" type="button" data-pc="launcher-read" title="Reads every account's tabs in the EVE launcher (looks only: no clicks or keys in EVE)">Read the launcher</button></summary>
     <div class="pc-btns">
-      <button class="btn sm" type="button" data-pc="launcher-read" title="Reads every account's tabs in the EVE launcher (looks only: no clicks or keys in EVE)">Read the launcher</button>
       <button class="btn sm" type="button" data-pc="check-updates">Check for app updates</button>
       <button class="btn sm" type="button" data-pc="pc-intel">Refresh</button>
       <label class="muted" style="font-size: 12px"><input type="checkbox" id="pc-spy-all"> Show every character on this PC</label>
-      <span class="muted" id="pc-said" style="font-size: 12px"></span>
     </div>
     <div id="pc-bulk" hidden style="margin: 4px 0 8px; font-size: 12.5px"></div>
     <table class="pc-spies">
@@ -309,15 +359,17 @@
   @endif
 
   @if($justLoggedIn)
-    @php
-      $jl = $statusOf($justLoggedIn['character_id']);
-    @endphp
     <div class="note ok">
       <span>✓ <b>{{ $justLoggedIn['name'] }}</b> logged in{{ $justLoggedIn['public'] ? ' (public only)' : '' }}{{ $justLoggedIn['placed'] ? ' · account '.$justLoggedIn['placed'] : '' }}.</span>
       @if(! $justLoggedIn['placed'])
         <span class="muted">Not in an account yet: pick it in an empty slot.</span>
+      @elseif(($justLoggedIn['free'] ?? 0) > 0)
+        <a class="btn sm login" data-login="{{ $seatLogin($accounts->firstWhere('id', $justLoggedIn['account'])) }}" href="{{ $seatLogin($accounts->firstWhere('id', $justLoggedIn['account'])) }}">Log in the next one ({{ $justLoggedIn['free'] }} free)</a>
       @endif
     </div>
+  @endif
+  @if($mapperSaid ?? null)
+    <div class="note warn"><span>{{ $mapperSaid }}</span></div>
   @endif
 
   @if($mainStatus === 'scopes' || $mainStatus === 'expired')
@@ -330,7 +382,7 @@
 
   <form class="newacct" id="new-account" method="post" action="{{ route('devilsrage.accounts.store') }}">
     @csrf
-    <input name="nickname" maxlength="32" placeholder="nickname, e.g. 13" required aria-label="Nickname">
+    <input name="nickname" maxlength="32" placeholder="nickname, e.g. 13" value="{{ $nextNickname ?? '' }}" required aria-label="Nickname">
     <button class="btn sm p" type="submit">Add account</button>
     <span class="muted" style="font-size: 12px">A nickname only, never your login name.</span>
   </form>
@@ -374,7 +426,7 @@
         @if($unassigned->isNotEmpty())
           <div class="muted" style="font-size: 12px; margin-top: 6px">Not in an account: {{ $unassigned->pluck('name')->implode(', ') }}</div>
         @endif
-        <div class="muted" style="font-size: 11px">Drag ⋮⋮ to reorder. The order is used everywhere (SeAT, FC planner).</div>
+        <div class="muted" style="font-size: 11px">Drag ⋮⋮ to reorder. The order is used everywhere (SeAT, FC planner).<br><span class="lvl-key" title="The ring on a portrait says how much that character shares" style="margin-top: 4px"><span><i style="background:#3d8bfd"></i>Ally</span><span><i style="background:#a370f7"></i>Public</span><span><i style="background:var(--bad)"></i>Spy</span></span></div>
       </div>
     </div>
 
@@ -432,40 +484,25 @@
             </div>
           </form>
 
-          <div class="hint"><span>🔑 Login hint</span><input type="text" data-hint="{{ $account->id }}" maxlength="80" placeholder="e.g. the account's e-mail, a password hint"><span>saved on this PC only</span></div>
-          @php
-            $appsChar = collect($card['rows'])->map(fn ($r) => $r['link'])->first(fn ($l) => ! $l->external)?->character_id;
-          @endphp
-          @if($appsChar)
-            <div class="eveapps"><span>🔐 Apps with access to these characters:</span><a href="https://developers.eveonline.com/authorized-apps?character={{ $appsChar }}" target="_blank" rel="noopener" data-apps="{{ $appsChar }}">EVE's third-party apps page ↗</a><span class="apps-tip">Top right there should say this account's login; if not, log out there and click again. Revoke old corps, old tools and temporary allies; keep devilsrage SeAT and devilsrage mapper.</span></div>
+          @if($card['steps'])
+            <div class="fixbar">
+              <span><b>{{ count($card['steps']) }} to fix:</b> {{ implode(', ', array_column($card['steps'], 'name')) }}</span>
+              <span style="flex: 1"></span>
+              <button class="btn p sm" type="button" data-fix="{{ $account->id }}">Fix {{ count($card['steps']) === 1 ? 'it' : 'them' }}</button>
+            </div>
           @endif
-
-          @if($ownGroups->isNotEmpty())
-            {{-- 29 Nov: groups this account joins at its login screen (no character), e.g. DailyLogin. --}}
-            @php
-              $loginTicked = $account->loginGroups->pluck('id')->all();
-            @endphp
-            <form class="pills logins" method="post" action="{{ route('devilsrage.accounts.logingroups', $account) }}" title="Launch groups this account joins at its login screen, with no character picked (the EVE launcher's Character: None), e.g. a daily-login group. + shows the rest.">
-              @csrf
-              <span class="muted" style="font-size: 12px">At the login screen in:</span>
-              <button class="more" type="button" title="Show every launch group to tick">+</button>
-              @foreach($ownGroups as $group)
-                <label class="{{ $group->user_id === null ? 'corp' : '' }}"><input type="checkbox" name="groups[]" value="{{ $group->id }}" @checked(in_array($group->id, $loginTicked, true)) onchange="this.form.submit()"><span>{{ $group->user_id === null ? '★ ' : '' }}{{ $group->name }}</span></label>
-              @endforeach
-            </form>
-          @endif
+          <div class="steps" id="steps-{{ $account->id }}"></div>
 
           <div class="chars" data-account="{{ $account->id }}">
             @foreach($card['rows'] as $row)
               @php
                 $link = $row['link'];
                 $st = $row['st'];
-                $lab = $labels[$st['seat']] ?? $labels['missing'];
                 $corpPick = $link->launchGroups->firstWhere('locked', true);
               @endphp
               @php
                 $lvl = $link->accessLevel();
-                $shareGroups = in_array($lvl, ['ally', 'partial'], true) ? \DevilsRage\Seat\Services\AccessScopes::groupsOf((array) $link->access_scopes, $allScopes) : [];
+                $shareGroups = $row['shares'];
               @endphp
               <div class="row lvl-{{ $lvl }}" draggable="true" data-id="{{ $link->id }}" data-char="{{ $link->character_id }}" data-level="{{ $lvl }}" data-groups='@json($shareGroups)' data-access="{{ route('devilsrage.accounts.characters.access', $link) }}">
                 <span class="grip">⋮⋮</span>
@@ -478,23 +515,22 @@
                   $whereHtml = $where === null ? '' : '<small class="where '.($where['docked'] ? '' : 'space').'" title="'.e("SeAT's last ESI location".($where['at'] ? ', '.\Illuminate\Support\Carbon::parse($where['at'])->diffForHumans() : '')).'">'.e(($where['docked'] ? '⚓ Docked' : '🚀 In space').' · '.$where['system']).'</small>';
                 @endphp
                 <span class="cn" title="{{ $link->displayName() }}">{{ $link->displayName() }} <button class="incog-toggle" type="button" data-name="{{ $link->displayName() }}" hidden title="This PC only: hide it from the mapper and SeAT features in the app (spy alts)">🕶</button>{!! $whereHtml !!}</span>
-                @if(in_array($st['seat'], ['ok', 'external'], true))
-                  <span class="chip {{ $lab[1] }}" title="{{ $lab[2] }}">{{ $lab[0] }}</span>
-                @elseif($st['seat'] === 'public')
-                  <a class="chip pub login" href="{{ $seatLogin($account) }}" title="{{ $lab[2] }}. Click to upgrade it to full access.">{{ $lab[0] }}</a>
-                @else
-                  <a class="chip {{ $lab[1] }} login" href="{{ $seatLogin($account, (bool) $link->public_only) }}" title="{{ $lab[2] }}: pick {{ $link->displayName() }}, Authorize">{{ $lab[0] }}</a>
-                @endif
-                @if($link->external || $st['mapper'] === null && in_array($lvl, ['ally', 'partial'], true))
-                  <span class="chip muted" title="{{ $link->external ? '' : 'Doesn\'t share its location, so no mapper login is needed' }}">—</span>
-                @elseif($st['mapper'] === true)
-                  <span class="chip ok" title="In the mapper">Mapper ✓</span>
-                @elseif($st['mapper'] === false)
-                  <a class="chip todo login" href="{{ $mapperAdd((bool) $link->public_only) }}" title="Not in the mapper: pick {{ $link->displayName() }}, Authorize">Mapper add</a>
-                @else
-                  <span class="chip muted" title="Couldn't ask the mapper">Mapper ?</span>
-                @endif
-                <form method="post" action="{{ route('devilsrage.accounts.characters.corpgroup', $link) }}">
+                {{-- 30 Dec: one answer for both logins, and one button that does what's missing. --}}
+                <span class="st">
+                  @if($link->external)
+                    <span class="muted" title="Added by name, never logged in: public data only">Not verified</span>
+                  @elseif($row['go'] !== null)
+                    <a class="btn sm login" href="{{ $row['go'] }}" title="Pick {{ $link->displayName() }}, Authorize{{ count($row['needs']) > 1 ? '. EVE asks twice: SeAT, then the mapper' : '' }}">Log in</a>
+                    <small>{{ count($row['needs']) > 1 ? ($st['seat'] === 'missing' ? 'SeAT and the mapper' : ($why[$st['seat']] ?? 'SeAT').', mapper') : ($row['needs'][0] === 'SeAT' ? ($why[$st['seat']] ?? 'SeAT') : 'the mapper is missing') }}</small>
+                  @elseif($lvl === 'public')
+                    <span class="good" title="Logged in with public data only: proves it is yours, shares nothing else">✓ Ready</span>
+                  @elseif($st['mapper'] === null && in_array('location', $lvl === 'devil' ? ['location'] : $shareGroups, true))
+                    <span class="good" title="Couldn't ask the mapper just now">✓ SeAT <span class="muted">· mapper ?</span></span>
+                  @else
+                    <span class="good" title="{{ $st['mapper'] === null ? 'Logged in to SeAT. Doesn\'t share its location, so no mapper login is needed' : 'Logged in to SeAT and the mapper, with everything it chose to share' }}">✓ Ready</span>
+                  @endif
+                </span>
+                <form class="corp" method="post" action="{{ route('devilsrage.accounts.characters.corpgroup', $link) }}">
                   @csrf
                   <select class="grp" name="group" onchange="this.form.submit()" aria-label="Corp launch group">
                     <option value="">—</option>
@@ -521,11 +557,11 @@
                 @endif
                 @unless($link->external)
                   <div class="access">
-                    <select class="lvl" aria-label="What it shares" title="How much this character shares with the corp">
-                      @foreach(['devil' => 'Devil: shares everything', 'ally' => 'Ally: location, skills, fits, fleets, kills', 'public' => 'Public: name, corp and alliance only'] as $value => $label)
-                        <option value="{{ $value }}" @selected($lvl === $value)>{{ $label }}</option>
+                    <select class="lvl" aria-label="What it shares" title="{{ $lvl === 'ally' ? 'Shares: '.($shareGroups ? implode(', ', array_map(fn ($g) => $accessGroups[$g][0] ?? $g, $shareGroups)) : 'nothing yet') : $levels[$lvl][1] }}">
+                      @foreach($levels as $value => [$label, $what])
+                        <option value="{{ $value }}" title="{{ $what }}" @selected($lvl === $value)>{{ $label }}</option>
                       @endforeach
-                      <option value="spy">Spy: locked on this PC, never shared</option>
+                      <option value="spy" title="Locked on this PC, never shared">Spy</option>
                     </select>
                     <span class="shares">@if($lvl === 'devil')Shares everything @elseif($lvl === 'public')Shares name, corp and alliance only @else Shares: {{ $shareGroups ? implode(', ', array_map(fn ($g) => $accessGroups[$g][0] ?? $g, $shareGroups)) : 'nothing yet' }} @endif</span>
                     @if($lvl === 'ally')<button class="btn sm adv-only edit-ticks" type="button">Edit what it shares</button>@endif
@@ -537,11 +573,17 @@
               </div>
             @endforeach
             @if(count($card['rows']) < $maxCharacters)
-              <div class="row addrow">
-                <span></span><span class="pic empty"></span>
-                <span class="add" data-choice="{{ $account->id }}" style="grid-column: span 3">+ Add a character <span class="muted">({{ $maxCharacters - count($card['rows']) }} free)</span></span>
+              {{-- 30 Dec (Tsa: "add an Ally button"; SeAT and the mapper "at the same time"). --}}
+              <div class="adder addrow" data-account="{{ $account->id }}">
+                <span class="muted">Add a character ({{ $maxCharacters - count($card['rows']) }} free)</span>
+                <span class="seg" role="group" aria-label="How much it shares">
+                  @foreach($levels as $value => [$label, $what])
+                    <button type="button" data-level="{{ $value }}" data-what="{{ $what }}" title="{{ $what }}" aria-pressed="{{ $value === 'devil' ? 'true' : 'false' }}">{{ $label }}</button>
+                  @endforeach
+                </span>
+                <a class="btn p sm login" data-login="{{ $seatLogin($account) }}" href="{{ $seatLogin($account) }}">Log it in</a>
                 @if($unassigned->isNotEmpty())
-                  <form method="post" action="{{ route('devilsrage.accounts.characters.add', $account) }}" style="grid-column: span 2; display: flex; gap: 4px">
+                  <form method="post" action="{{ route('devilsrage.accounts.characters.add', $account) }}">
                     @csrf
                     <select class="grp" name="character_id" aria-label="Character already on SeAT" onchange="if (this.value) this.form.submit()">
                       <option value="">or one already on SeAT…</option>
@@ -551,26 +593,41 @@
                     </select>
                   </form>
                 @endif
+                <span class="say"></span>
               </div>
             @endif
           </div>
 
-          <div class="choice" id="choice-{{ $account->id }}">
-            <a class="opt login" href="{{ $seatLogin($account) }}"><b>Full access <span class="chip ok">recommended</span></b><span class="muted" style="font-size: 12px">Skills, assets, location for the mapper: everything SeAT and the mapper use.</span></a>
-            <a class="opt login" href="{{ $seatLogin($account, true) }}"><b>Public only</b><span class="muted" style="font-size: 12px">Proves it's yours; we only see name, corp and alliance. For alts whose other group doesn't allow sharing. You can upgrade it later.</span></a>
-          </div>
+          <details class="fold more-acct">
+            <summary>More for this account <span class="fold-hint"></span> <span class="fold-note"></span></summary>
+            <div class="in">
+          <div class="hint"><span>🔑 Login hint</span><input type="text" data-hint="{{ $account->id }}" maxlength="80" placeholder="e.g. the account's e-mail, a password hint"><span>saved on this PC only</span></div>
+          @php
+            $appsChar = collect($card['rows'])->map(fn ($r) => $r['link'])->first(fn ($l) => ! $l->external)?->character_id;
+          @endphp
+          @if($appsChar)
+            <div class="eveapps"><span>🔐 Apps with access to these characters:</span><a href="https://developers.eveonline.com/authorized-apps?character={{ $appsChar }}" target="_blank" rel="noopener" data-apps="{{ $appsChar }}">EVE's third-party apps page ↗</a><span class="apps-tip">Top right there should say this account's login; if not, log out there and click again. Revoke old corps, old tools and temporary allies; keep devilsrage SeAT and devilsrage mapper.</span></div>
+          @endif
 
-          <div class="foot">
-            @if($card['steps'])
-              <button class="btn p" type="button" data-fix="{{ $account->id }}">Fix this account ({{ count($card['steps']) }} step{{ count($card['steps']) === 1 ? '' : 's' }})</button>
-            @elseif($account->characters->isNotEmpty())
-              <span style="color: var(--ok)">✓ Everything on this account works.</span>
-            @endif
-            <span class="muted" style="font-size: 12px">EVE's login opens in a small window. Pick the character it names, Authorize; this screen updates by itself.</span>
-            <span style="flex: 1"></span>
-          </div>
-          <div class="steps" id="steps-{{ $account->id }}"></div>
-
+          @if($ownGroups->isNotEmpty())
+            {{-- 29 Nov: groups this account joins at its login screen (no character), e.g. DailyLogin. --}}
+            @php
+              $loginTicked = $account->loginGroups->pluck('id')->all();
+            @endphp
+            <form class="pills logins" method="post" action="{{ route('devilsrage.accounts.logingroups', $account) }}" title="Launch groups this account joins at its login screen, with no character picked (the EVE launcher's Character: None), e.g. a daily-login group. + shows the rest.">
+              @csrf
+              <span class="muted" style="font-size: 12px">At the login screen in:</span>
+              <button class="more" type="button" title="Show every launch group to tick">+</button>
+              @foreach($ownGroups as $group)
+                <label class="{{ $group->user_id === null ? 'corp' : '' }}"><input type="checkbox" name="groups[]" value="{{ $group->id }}" @checked(in_array($group->id, $loginTicked, true)) onchange="this.form.submit()"><span>{{ $group->user_id === null ? '★ ' : '' }}{{ $group->name }}</span></label>
+              @endforeach
+            </form>
+          @endif
+            </div>
+          </details>
+          <details class="fold launch-groups">
+            <summary>Launch groups ({{ $ownGroups->count() }})</summary>
+            <div class="in">
           <div class="groups">
             <span class="muted" title="Only you see these, e.g. a 7-pilot DST launch. Tick them on characters above; the same groups as in SeAT.">Your launch groups:</span>
             @foreach($ownGroups as $group)
@@ -607,6 +664,8 @@
             @endcan
             <span class="app-sync muted" style="font-size: 12px" hidden></span>
           </div>
+            </div>
+          </details>
         </div>
       @endforeach
     </div>
@@ -668,6 +727,7 @@
         location.reload();
       });
       holder.append(btn);
+      holder.closest('details')?.setAttribute('open', '');
     });
   }
   // From app dev.71 the app reads them itself when this page opens; this is only the old way.
@@ -1027,7 +1087,7 @@
         if (!b.parentNode.querySelector('.checked')) {
           const ok = document.createElement('span');
           ok.className = 'chip ok checked';
-          ok.textContent = '✓ EVE account';
+          ok.textContent = '✓';
           ok.title = `Logged in on this EVE account (${r.user_id}), as its own client said: certain`;
           b.after(ok);
         }
@@ -1087,11 +1147,15 @@
         box.querySelector('[data-change]').addEventListener('click', () => { box.remove(); drawSetup(panel, i, true); });
         box.querySelector('[data-forget]').addEventListener('click', () => send('forget=1', reload));
         panel.querySelector('.hint').after(box);
+        if (i.profile && i.profile !== i.own) foldNote(panel, `⚠ last started with settings_${i.profile}`);
+        if (said) panel.querySelector('.more-acct')?.setAttribute('open', '');
         drSaid(box.querySelector('.said'), said);
         continue;
       }
       drawSetup(panel, i, false, said);
     }
+    // What's waiting inside the closed "More for this account" fold.
+    function foldNote(panel, text) { const n = panel.querySelector('.fold-note'); if (n) n.textContent = '· ' + text; }
     function drawSetup(panel, i, changing, said = '') {
       const user = Number(panel.dataset.launcher);
       const send = (query, after) => {
@@ -1183,6 +1247,8 @@
         send(`name=${encodeURIComponent(name)}&from=${encodeURIComponent(box.querySelector('.fr').value)}`, (text) => (/^Made /.test(text) ? reload(text) : drSaid(box.querySelector('.said'), text)));
       });
       panel.querySelector('.hint').after(box);
+      if (!changing) foldNote(panel, '⚙ one-time setup: its own EVE profile');
+      if (changing || said) panel.querySelector('.more-acct')?.setAttribute('open', '');
       drSaid(box.querySelector('.said'), said);
     }
     profileLines(pc);
@@ -1258,6 +1324,7 @@
     const shares = row.querySelector('.shares');
     shares.dataset.was = shares.textContent;
     if (!inApp) select.querySelector('option[value="spy"]')?.remove();
+    const fail = (text) => { shares.textContent = text; shares.classList.add('err'); select.value = row.dataset.level; };
     const save = async (level, groups) => {
       const r = await fetch(row.dataset.access, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ level, groups }) }).then((x) => x.json().then((j) => ({ ok: x.ok, j }))).catch(() => null);
       if (!r || !r.ok) return { error: r?.j?.error || 'Couldn\'t save. Reload and try again.' };
@@ -1276,7 +1343,7 @@
       // Ally: its own ticks, else the template. The checklist only in Advanced editing.
       if (level === 'ally' && !document.body.classList.contains('advanced')) {
         const r = await save('ally', row.dataset.level === 'ally' && mine.length ? mine : ally);
-        if (r.error) { shares.textContent = r.error; return; }
+        if (r.error) { fail(r.error); return; }
         openLogin(r.login);
         return;
       }
@@ -1295,7 +1362,7 @@
         return;
       }
       const r = await save(level, []);
-      if (r.error) { shares.textContent = r.error; return; }
+      if (r.error) { fail(r.error); return; }
       openLogin(r.login);
     };
     row.querySelector('.edit-ticks')?.addEventListener('click', () => { document.body.classList.add('advanced'); choose('ally'); });
@@ -1484,7 +1551,9 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
   document.querySelectorAll('input[data-hint]').forEach((input) => {
     const key = 'dr-login-hint-' + input.dataset.hint;
     input.value = store.get(key) || '';
-    input.addEventListener('input', () => store.set(key, input.value.trim()));
+    const show = () => { const el = input.closest('.fold')?.querySelector('.fold-hint'); if (el) el.textContent = input.value.trim() ? '· 🔑 ' + input.value.trim() : ''; };
+    show();
+    input.addEventListener('input', () => { store.set(key, input.value.trim()); show(); });
   });
 
   // Omega / MCT / PLEX editor (opens in place; Save posts to the same place SeAT uses).
@@ -1498,9 +1567,25 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
     f.classList.toggle('show');
     f.querySelector('input').focus();
   });
-  document.querySelectorAll('[data-choice]').forEach((el) => el.addEventListener('click', () => {
-    document.getElementById('choice-' + el.dataset.choice).classList.toggle('show');
-  }));
+  // 30 Dec: how much a new character shares: the last pick is remembered on this PC.
+  const setLevel = (level) => {
+    document.querySelectorAll('.adder').forEach((row) => {
+      row.querySelectorAll('.seg button').forEach((b) => {
+        const on = b.dataset.level === level;
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (on) row.querySelector('.say').textContent = b.dataset.what + (level === 'public' ? '' : '. EVE asks twice: for SeAT, then for the mapper. Pick the same character both times.').replace(/^\.(?=\s)/, b.dataset.what.endsWith('.') ? '' : '.');
+      });
+    });
+    document.querySelectorAll('a[data-login]').forEach((a) => {
+      const url = new URL(a.dataset.login, location.href);
+      url.searchParams.set('level', level);
+      a.href = url.toString();
+    });
+  };
+  const levels = ['devil', 'ally', 'public'];
+  setLevel(levels.includes(store.get('dr-add-level')) ? store.get('dr-add-level') : 'devil');
+  document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => { store.set('dr-add-level', b.dataset.level); setLevel(b.dataset.level); }));
+  document.addEventListener('click', (e) => { const m = document.getElementById('opts'); if (m.open && !m.contains(e.target)) m.open = false; });
 
   // EVE logins open in a small window; when it comes back here it closes and this screen reloads.
   let popup = null;
@@ -1522,7 +1607,7 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
     const box = document.getElementById('steps-' + panel.dataset.id);
     if (!steps.length) { store.set('dr-fixing', '', sessionStorage); box.classList.remove('show'); return; }
     const next = steps[0];
-    box.innerHTML = steps.map((s, i) => `<div class="s ${i === 0 ? 'now' : ''}">${i === 0 ? '→' : '·'} ${s.kind === 'seat' ? 'SeAT' : 'Mapper'}: pick <b>${s.name.replace(/[<>&]/g, '')}</b>, Authorize</div>`).join('')
+    box.innerHTML = steps.map((s, i) => `<div class="s ${i === 0 ? 'now' : ''}">${i === 0 ? '→' : '·'} Pick <b>${s.name.replace(/[<>&]/g, '')}</b>, Authorize <span class="muted">(${s.where})</span></div>`).join('')
       + `<div style="margin-top: 8px; display: flex; gap: 8px"><button class="btn p sm" type="button">Open EVE's login</button><button class="btn sm" type="button">Stop</button></div>`;
     const [go, stop] = box.querySelectorAll('button');
     go.addEventListener('click', () => openLogin(next.url));
@@ -1547,6 +1632,9 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
   if (!window.__DEVILS_RAGE_APP__ || window.__DR_VIEW_AS__) return;
   const box = document.getElementById('pc-box');
   box.hidden = false;
+  // 30 Dec: one line until you open it; how you left it is remembered.
+  try { box.open = localStorage.getItem('dr-pc-open') === '1'; } catch (e) {}
+  box.addEventListener('toggle', () => { try { localStorage.setItem('dr-pc-open', box.open ? '1' : '0'); } catch (e) {} });
   const ask = (what) => { try { window.open('https://dr-app.invalid/' + what, '_blank'); } catch (e) {} };
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -1581,6 +1669,9 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
     // Decided rows drop out, spies too (26 Dec: 32 of them pushed the accounts down the page; they
     // show on their accounts). All of them are still in "show every character".
     const rows = (sp.rows || []).filter((x) => all || ((x.signs || []).length && !x.level && !x.spy));
+    const waiting = (sp.rows || []).filter((x) => (x.signs || []).length && !x.level && !x.spy).length;
+    $('pc-decide').hidden = !waiting;
+    $('pc-decide').textContent = `${waiting} to decide`;
     drawBulk((sp.rows || []).filter((x) => x.bulk).map((x) => x.name));
     const found = sp.rows || [];
     const body = $('pc-spy-rows'); body.innerHTML = '';
@@ -1628,7 +1719,8 @@ document.querySelectorAll('.pills .more').forEach((b) => b.addEventListener('cli
     if (e.detail && !e.detail.said && kept) { e.detail.said = kept; kept = ''; }
     last = e.detail || null; $('pc-said').textContent = (last && last.said) || ''; draw(); });
   $('pc-spy-all').addEventListener('change', draw);
-  box.querySelectorAll('[data-pc]').forEach((b) => b.addEventListener('click', () => {
+  box.querySelectorAll('[data-pc]').forEach((b) => b.addEventListener('click', (e) => {
+    e.preventDefault(); // the one in the box's own line must not open or close it
     if (b.dataset.pc === 'launcher-read') reading = true;
     if (b.dataset.pc === 'launcher-read') $('pc-said').textContent = 'Reading the launcher (every account\'s tabs)…';
     ask(b.dataset.pc);

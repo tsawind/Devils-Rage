@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Character;
+use App\Models\EsiToken;
 use App\Models\User;
 use Illuminate\Support\Facades\Bus;
 use Laravel\Socialite\Facades\Socialite;
@@ -109,4 +110,43 @@ it('only moves your main when you remove the main itself', function (): void {
         ->assertRedirect();
 
     expect(session('active_character_id'))->toEqual($main->id);
+});
+
+it('says so on SeAT when another character is picked for the mapper than for SeAT', function (): void {
+    [$user, $main, $alt] = pilotWithMainAndAlt();
+    eveLoginReturns($alt);
+    EsiToken::query()->insert(['character_id' => $alt->id, 'character_owner_hash' => 'hash', 'access_token' => 'old', 'refresh_token' => 'old', 'expires_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+
+    actingAs($user);
+    withSession(['add_to_account' => $user->id, 'redirect_to' => 'https://seat.example.test/x?done=1', 'seat_login' => ['character' => (int) $main->id, 'scopes' => ['publicData']]])
+        ->get(route('eve.store'))
+        ->assertRedirect('https://seat.example.test/x?done=1&'.http_build_query(['mapper' => 'other', 'picked' => $alt->name]));
+
+    // Its own fuller login stays: it wasn't the one meant.
+    expect(EsiToken::query()->where('character_id', $alt->id)->where('access_token', 'old')->exists())->toBeTrue();
+});
+
+it('leaves an ally only the login with what it chose to share', function (): void {
+    [$user, , $alt] = pilotWithMainAndAlt();
+    eveLoginReturns($alt);
+    EsiToken::query()->insert(['character_id' => $alt->id, 'character_owner_hash' => 'hash', 'access_token' => 'old', 'refresh_token' => 'old', 'expires_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+
+    actingAs($user);
+    withSession(['add_to_account' => $user->id, 'redirect_to' => 'https://seat.example.test/x?done=1', 'seat_login' => ['character' => (int) $alt->id, 'scopes' => ['publicData']]])
+        ->get(route('eve.store'))
+        ->assertRedirect('https://seat.example.test/x?done=1');
+
+    expect(EsiToken::query()->where('character_id', $alt->id)->count())->toBe(1)
+        ->and(EsiToken::query()->where('character_id', $alt->id)->where('access_token', 'old')->exists())->toBeFalse();
+});
+
+it('goes back to SeAT with the reason when the corp may not use the mapper', function (): void {
+    [$user, , $alt] = pilotWithMainAndAlt();
+    eveLoginReturns($alt);
+    config()->set('access.allowed_affiliation_ids', [1]);
+
+    actingAs($user);
+    withSession(['add_to_account' => $user->id, 'redirect_to' => 'https://seat.example.test/x?done=1', 'seat_login' => ['character' => (int) $alt->id, 'scopes' => null]])
+        ->get(route('eve.store'))
+        ->assertRedirect('https://seat.example.test/x?done=1&mapper=denied');
 });

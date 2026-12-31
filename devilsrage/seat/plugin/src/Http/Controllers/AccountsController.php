@@ -108,22 +108,54 @@ class AccountsController extends Controller
         if ($account !== null) {
             $this->authorizeOwner($account);
         }
-        $public = $request->boolean('public');
-        session()->put(LoginReturn::PENDING, ['account' => $account?->id, 'public' => $public]);
-        session()->put('url.intended', $request->boolean('screen')
+        $screen = $request->boolean('screen');
+        // 30 Dec: Your accounts says how much the character shares (Devil, Ally or Public).
+        $level = in_array($request->query('level'), ['devil', 'ally', 'public'], true) ? (string) $request->query('level') : null;
+        $public = $request->boolean('public') || $level === 'public';
+        $scopes = null;
+        if ($level === 'ally') {
+            $scopes = AccessScopes::scopesFor(AccessScopes::template('ally'), app(LoginStatus::class)->requiredScopes());
+            if ($scopes === []) {
+                return back()->withErrors(['level' => 'SeAT has no permissions set up to share. Try again, or pick Public.']);
+            }
+        }
+        session()->put(LoginReturn::PENDING, [
+            'account' => $account?->id,
+            'public' => $public,
+            'level' => $public ? 'public' : $level,
+            'scopes' => $scopes,
+            'groups' => $level === 'ally' ? AccessScopes::template('ally') : null,
+            'mapper' => $screen && ! $public,
+            'at' => time(),
+        ]);
+        session()->put('url.intended', $screen
             ? route('devilsrage.your-accounts', ['done' => 1])
             : route('devilsrage.accounts.index').($account ? '#acct-'.$account->id : ''));
 
+        if ($scopes !== null) {
+            return $this->eveLogin($scopes);
+        }
         if (! $public) {
             return redirect()->route('seatcore::auth.eve');
         }
 
         // SeAT's own login always copies the main's permissions to a new character; a
         // public-only login goes to EVE directly with publicData and comes back the same way.
-        session()->put('scopes', ['publicData']);
+        return $this->eveLogin([]);
+    }
+
+    /**
+     * EVE's login for exactly these permissions.
+     *
+     * @param  list<string>  $scopes
+     */
+    private function eveLogin(array $scopes): RedirectResponse
+    {
+        $scopes = array_values(array_unique(['publicData', ...$scopes]));
+        session()->put('scopes', $scopes);
         session()->put('scopes_profile_id', 0);
 
-        return \Laravel\Socialite\Facades\Socialite::driver('eveonline')->scopes(['publicData'])->redirect();
+        return \Laravel\Socialite\Facades\Socialite::driver('eveonline')->scopes($scopes)->redirect();
     }
 
     /**
@@ -150,8 +182,8 @@ class AccountsController extends Controller
             'public_only' => $level === 'public',
         ]);
         $login = match ($level) {
-            'public' => route('devilsrage.accounts.login', array_filter([$accountCharacter->account_id, 'screen' => 1, 'public' => 1])),
-            'devil' => route('devilsrage.accounts.login', array_filter([$accountCharacter->account_id, 'screen' => 1])),
+            'public' => route('devilsrage.accounts.login', array_filter([$accountCharacter->account_id, 'screen' => 1, 'level' => 'public'])),
+            'devil' => route('devilsrage.accounts.login', array_filter([$accountCharacter->account_id, 'screen' => 1, 'level' => 'devil'])),
             default => route('devilsrage.accounts.login-access', $accountCharacter),
         };
 
@@ -164,13 +196,19 @@ class AccountsController extends Controller
     public function loginAccess(AccountCharacter $accountCharacter): RedirectResponse
     {
         $this->authorizeOwner($accountCharacter->account);
-        $scopes = array_values(array_unique(['publicData', ...((array) $accountCharacter->access_scopes)]));
-        session()->put(LoginReturn::PENDING, ['account' => $accountCharacter->account_id, 'public' => false]);
+        $scopes = (array) $accountCharacter->access_scopes;
+        session()->put(LoginReturn::PENDING, [
+            'account' => $accountCharacter->account_id,
+            'public' => false,
+            'level' => 'ally',
+            'scopes' => $scopes,
+            'groups' => AccessScopes::groupsOf($scopes, app(LoginStatus::class)->requiredScopes()),
+            'mapper' => true,
+            'at' => time(),
+        ]);
         session()->put('url.intended', route('devilsrage.your-accounts', ['done' => 1]));
-        session()->put('scopes', $scopes);
-        session()->put('scopes_profile_id', 0);
 
-        return \Laravel\Socialite\Facades\Socialite::driver('eveonline')->scopes($scopes)->redirect();
+        return $this->eveLogin($scopes);
     }
 
     /**
@@ -191,7 +229,7 @@ class AccountsController extends Controller
      * Patch 49: the character that just logged in (if any): put it in the account it was logged
      * in for when it isn't in one yet, and say what's next.
      *
-     * @return array{character_id: int, name: string, placed: string|null, public: bool}|null
+     * @return array{character_id: int, name: string, placed: string|null, public: bool, account: int|null, free: int}|null
      */
     private function justLoggedIn(User $user): ?array
     {
@@ -206,24 +244,42 @@ class AccountsController extends Controller
 
         $placed = null;
         $public = ! empty($done['public']);
+        // 30 Dec: how much it shares, when Your accounts asked for a level.
+        $access = match ($done['level'] ?? null) {
+            'devil', 'public' => ['access_level' => $done['level'] === 'devil' ? null : 'public', 'access_scopes' => null],
+            'ally' => ['access_level' => 'ally', 'access_scopes' => array_values((array) ($done['scopes'] ?? []))],
+            default => [],
+        };
+        if ($public) {
+            app(LoginStatus::class)->forgetInMapper($characterId);
+        }
         $account = isset($done['account']) ? Account::query()->where('user_id', $user->id)->find((int) $done['account']) : null;
         $already = AccountCharacter::query()->where('character_id', $characterId)->first();
         if ($already !== null) {
             $placed = $already->account?->nickname;
             // A full login upgrades a public-only character; a public one marks it.
-            $already->update(['public_only' => $public, 'external' => false]);
+            $already->update(['public_only' => $public, 'external' => false, ...$access]);
+            $account = $already->account;
         } elseif ($account !== null && $account->characters()->count() < Account::MAX_CHARACTERS) {
             $account->characters()->create([
                 'character_id' => $characterId,
                 'position' => (int) $account->characters()->max('position') + 1,
                 'public_only' => $public,
+                ...$access,
             ]);
             $placed = $account->nickname;
         }
 
         $name = CharacterInfo::query()->where('character_id', $characterId)->value('name') ?? 'Your character';
 
-        return ['character_id' => $characterId, 'name' => (string) $name, 'placed' => $placed, 'public' => $public];
+        return [
+            'character_id' => $characterId,
+            'name' => (string) $name,
+            'placed' => $placed,
+            'public' => $public,
+            'account' => $placed === null ? null : $account?->id,
+            'free' => $placed === null || $account === null ? 0 : max(0, Account::MAX_CHARACTERS - $account->characters()->count()),
+        ];
     }
 
     /**
@@ -243,13 +299,16 @@ class AccountsController extends Controller
         $public = $links->where('public_only', true)->pluck('character_id')->map(fn ($id): int => (int) $id)->values()->all();
         // Patch 74: an ally / partial character is fine with the permissions it chose.
         $chosen = [];
+        $shares = [];
+        $all = $logins->requiredScopes();
         foreach ($links as $link) {
             if (in_array($link->accessLevel(), ['ally', 'partial'], true)) {
                 $chosen[(int) $link->character_id] = (array) $link->access_scopes;
+                $shares[(int) $link->character_id] = AccessScopes::groupsOf((array) $link->access_scopes, $all);
             }
         }
 
-        return [$logins->seat($ids, $public, $chosen), $logins->mapper($ids, $public)];
+        return [$logins->seat($ids, $public, $chosen), $logins->mapper($ids, $public, $shares)];
     }
 
     /**
@@ -262,6 +321,17 @@ class AccountsController extends Controller
         // 18 Dec: a SeAT admin can see a member's Your accounts as they do (read only, Services/ViewAs).
         [$user, $viewing] = ViewAs::user(request());
         $justLoggedIn = $viewing ? null : $this->justLoggedIn($user);
+        $mapperSaid = $viewing ? null : $this->mapperSaid();
+        if (! $viewing) {
+            // 30 Dec: the login's small window lands here first and closes: what it has to say waits
+            // for the screen behind it.
+            if (request()->boolean('done')) {
+                session()->put('devilsrage.login_said', ['in' => $justLoggedIn, 'mapper' => $mapperSaid]);
+            } elseif (is_array($said = session()->pull('devilsrage.login_said'))) {
+                $justLoggedIn ??= $said['in'] ?? null;
+                $mapperSaid ??= $said['mapper'] ?? null;
+            }
+        }
         $characters = CharacterInfo::query()
             ->whereIn('character_id', $user->associatedCharacterIds())
             ->orderBy('name')
@@ -287,6 +357,9 @@ class AccountsController extends Controller
             'chatLogOff' => $logins->chatLogOff(),
             'mainStatus' => $seatStatus[(int) $user->main_character_id] ?? null,
             'justLoggedIn' => $justLoggedIn,
+            'mapperSaid' => $mapperSaid,
+            'mapperKnown' => $logins->known() !== [],
+            'nextNickname' => $this->nextNickname($accounts),
             'mapperUrl' => rtrim((string) config('devilsrage.mapper_url', ''), '/'),
             'maxCharacters' => Account::MAX_CHARACTERS,
             'done' => request()->boolean('done'),
@@ -301,6 +374,29 @@ class AccountsController extends Controller
             'whereabouts' => app(\DevilsRage\Seat\Services\Whereabouts::class)->of(array_map('intval', $assigned)),
             'viewAs' => $this->viewAs($user, $viewing),
         ]);
+    }
+
+    /** 30 Dec: what went wrong at the mapper's half of a login (its answer is in the address). */
+    private function mapperSaid(): ?string
+    {
+        return match (request()->query('mapper')) {
+            'signed-out' => 'You\'re signed out of the mapper, so only the SeAT half is done. Open the mapper, sign in with a character it already knows, then press Log in on this one.',
+            'denied' => 'SeAT is done, but the mapper doesn\'t let this character\'s corp in yet. Ask a director to add the corp to the mapper.',
+            'other' => 'EVE asked twice and you picked '.mb_substr((string) request()->query('picked', 'another character'), 0, 37).' the second time. Press Log in on the one still marked and pick the same character.',
+            default => null,
+        };
+    }
+
+    /**
+     * The number after your highest numbered account ("08" after "07").
+     *
+     * @param  Collection<int, Account>  $accounts
+     */
+    private function nextNickname(Collection $accounts): string
+    {
+        $top = $accounts->map(fn (Account $account): int => preg_match('/^\d{1,3}$/', trim((string) $account->nickname)) === 1 ? (int) $account->nickname : 0)->max() ?? 0;
+
+        return sprintf('%02d', $top + 1);
     }
 
     /** The admin's View as picker for the page (partials/view-as). @return array<string, mixed> */

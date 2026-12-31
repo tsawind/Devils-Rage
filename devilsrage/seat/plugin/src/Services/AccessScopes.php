@@ -13,7 +13,7 @@ final class AccessScopes
 {
     /** Group key => [label, what it's for]. */
     public const GROUPS = [
-        'location' => ['Location and ship', 'Where it is, what it flies, whether it is online (SeAT\'s own tracking; the mapper asks for its own when you add it there)'],
+        'location' => ['Location and ship', 'Where it is, what it flies, whether it is online (SeAT and the mapper)'],
         'skills' => ['Skills, queue, clones and implants', 'Skill plans, training, jump clones'],
         'fittings' => ['Fittings', 'Its saved fits'],
         'fleets' => ['Fleets', 'Which fleet it is in, for the fleet tools'],
