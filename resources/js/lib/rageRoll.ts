@@ -19,6 +19,8 @@ export type TRageRoll = {
     /** Patch 57: when the static collapsed (the roll timer counts from it) and who collapsed it. */
     collapsed_at?: string | null;
     collapsed_by?: string | null;
+    /** 30 Dec: the static that collapsed: off the map already, the new one takes its name. */
+    old_static?: { alias: string | null; signature_id: string | null } | null;
     targets: TRageRollTarget[];
 };
 
@@ -262,11 +264,24 @@ function isWormhole(signature: TPastedSignature): boolean {
  * "New Alpha?" after a paste in the rolling system: the statics already marked
  * (the ones being rolled), and the wormhole signatures the paste just added that
  * could be the new one. Nothing to ask unless there is at least one of each.
+ *
+ * 30 Dec: `gone`: the collapse took the old static off the map already (so there is no old one to
+ * list); asked while the system has fewer marked statics than it should.
  */
-export function newStaticQuestion<S extends TPastedSignature>(beforeIds: ReadonlySet<number>, signatures: readonly S[]): { olds: S[]; candidates: S[] } | null {
+export function newStaticQuestion<S extends TPastedSignature>(
+    beforeIds: ReadonlySet<number>,
+    signatures: readonly S[],
+    gone: { signature_id: string | null; statics: number } | null = null,
+): { olds: S[]; candidates: S[] } | null {
     const olds = signatures.filter((signature) => signature.is_static && beforeIds.has(signature.id));
     const candidates = signatures.filter(
         (signature) => !beforeIds.has(signature.id) && !signature.is_static && signature.map_connection_id === null && (isWormhole(signature) || signature.signature_category_id === null),
     );
+    if (gone) {
+        // An old scan can bring the dead one back: it isn't its own successor.
+        const fresh = candidates.filter((signature) => !gone.signature_id || signature.signature_id !== gone.signature_id);
+        const missing = signatures.filter((signature) => signature.is_static).length < Math.max(1, gone.statics);
+        return missing && fresh.length > 0 ? { olds: [], candidates: fresh } : null;
+    }
     return olds.length > 0 && candidates.length > 0 ? { olds, candidates } : null;
 }

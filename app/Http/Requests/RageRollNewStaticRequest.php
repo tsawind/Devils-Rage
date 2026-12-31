@@ -25,7 +25,8 @@ final class RageRollNewStaticRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'old_signature_id' => ['required', 'integer', 'exists:signatures,id'],
+            // 30 Dec: none when the collapse already took the old static off the map.
+            'old_signature_id' => ['nullable', 'integer', 'exists:signatures,id'],
             'signature_id' => ['required', 'integer', 'exists:signatures,id', 'different:old_signature_id'],
         ];
     }

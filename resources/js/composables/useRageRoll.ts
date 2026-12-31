@@ -8,6 +8,9 @@ import { computed, ref } from 'vue';
 /** Your last paste (map system id + the signature ids there before it), for the "New Alpha?" question. */
 export const lastPaste = ref<{ mapSolarsystemId: number; beforeIds: Set<number>; at: number } | null>(null);
 
+/** 30 Dec: "New Alpha?" was answered No for this collapse: the normal static check may mark it instead. */
+export const newStaticDeclined = ref<string | null>(null);
+
 /** The system the RAGE ROLL popup is open for (a solarsystem id), shared by the menu and the dialog. */
 const dialogSolarsystemId = ref<number | null>(null);
 
@@ -56,7 +59,8 @@ export function useRageRoll() {
         );
     }
 
-    function newStatic(oldSignatureId: number, signatureId: number): void {
+    /** `oldSignatureId` null: the collapse took the old static off the map already. */
+    function newStatic(oldSignatureId: number | null, signatureId: number): void {
         router.post(
             MapRageRollController.newStatic(mapSlug.value).url,
             { old_signature_id: oldSignatureId, signature_id: signatureId },

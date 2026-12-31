@@ -254,14 +254,14 @@ it('patch 57: ending the roll clears the timer', function () {
         ->and($map->rage_roll_collapsed_by)->toBeNull();
 });
 
-it('patch 57: the collapse removes the old static chain and keeps the static signature for New Alpha', function () {
+it('the collapse removes the old static and its chain, and the new static takes its name', function () {
     $map = Map::factory()->create();
     $daisy = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000005), 'alias' => 'Daisy']);
     $alpha = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000006), 'alias' => 'A', 'pinned' => false, 'created_at' => '2026-10-07 19:58:12']);
     $a1 = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000007), 'alias' => 'A1', 'pinned' => false]);
     $pipe = MapConnection::factory()->create(['map_id' => $map->id, 'from_map_solarsystem_id' => $daisy->id, 'to_map_solarsystem_id' => $alpha->id]);
     MapConnection::factory()->create(['map_id' => $map->id, 'from_map_solarsystem_id' => $alpha->id, 'to_map_solarsystem_id' => $a1->id]);
-    $old = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'ZGB-111', 'alias' => 'A', 'is_static' => true, 'map_connection_id' => $pipe->id]);
+    $old = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'ZGB-111', 'alias' => 'A', 'is_static' => true, 'map_connection_id' => $pipe->id, 'wormhole_id' => makeWormhole('V753')->id]);
     $map->update(['rage_roll_solarsystem_id' => 31000005, 'rage_roll_started_at' => now()]);
     actingAs(rageRoller($map, Permission::Member));
 
@@ -271,17 +271,63 @@ it('patch 57: the collapse removes the old static chain and keeps the static sig
     expect($alpha->refresh()->alias)->toBe('A~1958')
         ->and($a1->refresh()->alias)->toBe('A1~1958')
         ->and(MapConnection::query()->find($pipe->id))->toBeNull()
-        ->and($old->refresh()->map_connection_id)->toBeNull()
-        ->and($old->is_static)->toBeTrue()
-        ->and($old->alias)->toBe('A')
-        ->and($map->refresh()->rage_roll_collapsed_at)->not->toBeNull();
+        ->and(Signature::query()->find($old->id))->toBeNull()
+        ->and($map->refresh()->rageRollState()['old_static'])->toBe(['alias' => 'A', 'signature_id' => 'ZGB-111'])
+        ->and($map->rage_roll_collapsed_at)->not->toBeNull();
 
-    $new = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'XYZ-333']);
-    $this->post(route('maps.rage-roll.new-static', $map), ['old_signature_id' => $old->id, 'signature_id' => $new->id])->assertSessionHasNoErrors();
+    $new = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'XYZ-333', 'wormhole_id' => null]);
+    $this->post(route('maps.rage-roll.new-static', $map), ['signature_id' => $new->id])->assertSessionHasNoErrors();
 
     expect($new->refresh()->alias)->toBe('A')
         ->and($new->is_static)->toBeTrue()
-        ->and($alpha->refresh()->alias)->toBe('A~1958');
+        ->and($new->wormhole_id)->toBe($old->wormhole_id)
+        ->and($alpha->refresh()->alias)->toBe('A~1958')
+        ->and($map->refresh()->rage_roll_old_static)->toBeNull();
+});
+
+it('the collapse removes a static nobody jumped on the map', function (?int $from) {
+    $map = Map::factory()->create();
+    $daisy = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000005), 'alias' => 'Daisy']);
+    $old = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'CKD-864', 'alias' => 'A', 'is_static' => true, 'map_connection_id' => null]);
+    $other = Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'CRW-640', 'is_static' => false]);
+    $map->update(['rage_roll_solarsystem_id' => 31000005, 'rage_roll_started_at' => now()]);
+    actingAs(rageRoller($map, Permission::Member));
+
+    $this->post(route('maps.rage-roll.collapsed', $map), ['from_solarsystem_id' => $from])->assertSessionHasNoErrors();
+
+    expect(Signature::query()->find($old->id))->toBeNull()
+        ->and(Signature::query()->find($other->id))->not->toBeNull()
+        ->and($map->refresh()->rage_roll_old_static['alias'] ?? null)->toBe('A');
+})->with(['no pilot named' => [null], 'from a system not on the map' => [31000099]]);
+
+it('leaves both statics alone when it cannot tell which one collapsed', function () {
+    $map = Map::factory()->create();
+    $daisy = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000005), 'alias' => 'Daisy']);
+    foreach (['AAA-111', 'BBB-222'] as $id) {
+        Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => $id, 'is_static' => true, 'map_connection_id' => null]);
+    }
+    $map->update(['rage_roll_solarsystem_id' => 31000005, 'rage_roll_started_at' => now()]);
+    actingAs(rageRoller($map, Permission::Member));
+
+    $this->post(route('maps.rage-roll.collapsed', $map))->assertSessionHasNoErrors();
+
+    expect(Signature::query()->where('map_solarsystem_id', $daisy->id)->count())->toBe(2)
+        ->and($map->refresh()->rage_roll_old_static)->toBeNull();
+});
+
+it('a second report of the same collapse keeps the remembered name', function () {
+    $map = Map::factory()->create();
+    $daisy = MapSolarsystem::factory()->for($map)->create(['solarsystem_id' => makeSolarsystem(31000005), 'alias' => 'Daisy']);
+    Signature::factory()->create(['map_solarsystem_id' => $daisy->id, 'signature_id' => 'CKD-864', 'alias' => 'A', 'is_static' => true, 'map_connection_id' => null]);
+    $map->update(['rage_roll_solarsystem_id' => 31000005, 'rage_roll_started_at' => now()]);
+    actingAs(rageRoller($map, Permission::Member));
+
+    $this->post(route('maps.rage-roll.collapsed', $map));
+    $this->post(route('maps.rage-roll.collapsed', $map))->assertSessionHasNoErrors();
+    expect($map->refresh()->rage_roll_old_static['alias'] ?? null)->toBe('A');
+
+    $this->delete(route('maps.rage-roll.destroy', $map));
+    expect($map->refresh()->rage_roll_old_static)->toBeNull();
 });
 
 it('patch 57: coming back through a wandering hole removes nothing', function () {

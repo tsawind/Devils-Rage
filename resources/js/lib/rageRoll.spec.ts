@@ -93,6 +93,18 @@ describe('patch 35: New Alpha?', () => {
         expect(newStaticQuestion(new Set(), [fresh])).toBeNull();
         expect(newStaticQuestion(new Set([1]), [old, site])).toBeNull();
     });
+
+    it('30 Dec: asks when the collapse took the old static off the map already', () => {
+        const gone = { signature_id: 'ZGB-123', statics: 1 };
+        expect(newStaticQuestion(new Set([3]), [fresh, site], gone)).toEqual({ olds: [], candidates: [fresh] });
+        // An old scan brings the dead one back: not its own successor.
+        const back = { ...old, id: 9, map_connection_id: null, is_static: false };
+        expect(newStaticQuestion(new Set([3]), [back, site], gone)).toBeNull();
+        expect(newStaticQuestion(new Set([3]), [back, fresh], gone)).toEqual({ olds: [], candidates: [fresh] });
+        // The new static is marked already (somebody jumped it first).
+        expect(newStaticQuestion(new Set([1]), [old, fresh], gone)).toBeNull();
+        expect(newStaticQuestion(new Set([1]), [old, fresh], { ...gone, statics: 2 })).toEqual({ olds: [], candidates: [fresh] });
+    });
 });
 
 describe('patch 35: stamped old chains', () => {

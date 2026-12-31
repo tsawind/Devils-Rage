@@ -54,17 +54,19 @@ final readonly class NewStaticAction
     }
 
     /**
+     * `$old` null: the collapse already took it off the map, its name and type are kept there.
+     *
      * @return array{alias: string|null, stamp: string|null, stamped: int, hidden: int}
      *
      * @throws ValidationException
      * @throws Throwable
      */
-    public function handle(MapSolarsystem $rolling, Signature $old, Signature $new): array
+    public function handle(MapSolarsystem $rolling, ?Signature $old, Signature $new): array
     {
-        if ($old->map_solarsystem_id !== $rolling->id || $new->map_solarsystem_id !== $rolling->id) {
+        if (($old instanceof Signature && $old->map_solarsystem_id !== $rolling->id) || $new->map_solarsystem_id !== $rolling->id) {
             throw ValidationException::withMessages(['signature_id' => 'Both signatures must be in the system being rolled.']);
         }
-        if ($old->id === $new->id) {
+        if ($old?->id === $new->id) {
             throw ValidationException::withMessages(['signature_id' => 'Pick a different signature for the new static.']);
         }
         if ($new->signatureCategory?->code !== SignatureCategory::Wormhole && $new->signature_category_id !== null) {
@@ -72,12 +74,13 @@ final readonly class NewStaticAction
         }
 
         $result = DB::transaction(function () use ($rolling, $old, $new): array {
-            $old_system = $this->farSide($rolling, $old);
-            $base = mb_strtoupper(mb_trim((string) ($old->alias ?? $old_system->alias ?? '')));
+            $gone = $old instanceof Signature ? null : $rolling->map->rage_roll_old_static;
+            $old_system = $old instanceof Signature ? $this->farSide($rolling, $old) : null;
+            $base = mb_strtoupper(mb_trim((string) ($old->alias ?? $gone['alias'] ?? $old_system->alias ?? '')));
             // The old static's pipe wasn't tied to its signature (jumped as "Unknown", or the
             // scan pasted later): its system still carries the name, so find it by name, or the
             // new hole would become a second Alpha next to the old one.
-            if ($old_system === null && $base !== '' && ! str_contains($base, ChainMemory::STAMP)) {
+            if ($old instanceof Signature && $old_system === null && $base !== '' && ! str_contains($base, ChainMemory::STAMP)) {
                 $old_system = MapSolarsystem::query()
                     ->where('map_id', $rolling->map_id)
                     ->whereKeyNot($rolling->id)
@@ -105,9 +108,11 @@ final readonly class NewStaticAction
                 $stamped = $this->stampChainAction->handle((int) $rolling->map_id, $base, $stamp, (int) $rolling->id);
             }
 
-            $wormhole_id = $old->wormhole_id;
-            $signature_type_id = $old->signature_type_id;
-            $this->deleteSignatureAction->handle($old, without_events: true);
+            $wormhole_id = $old->wormhole_id ?? $gone['wormhole_id'] ?? null;
+            $signature_type_id = $old->signature_type_id ?? $gone['signature_type_id'] ?? null;
+            if ($old instanceof Signature) {
+                $this->deleteSignatureAction->handle($old, without_events: true);
+            }
 
             $new->refresh();
             // Patch 57: the old static had no type: with one static, the system's static type is the answer.
