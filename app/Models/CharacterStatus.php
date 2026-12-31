@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Builders\CharacterStatusBuilder;
+use App\Support\CameraWatching;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
@@ -37,6 +38,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[UseEloquentBuilder(CharacterStatusBuilder::class)]
 final class CharacterStatus extends Model
 {
+    protected static function booted(): void
+    {
+        // 31 Dec: whoever watches a hole and leaves the system isn't watching it any more.
+        self::updated(function (CharacterStatus $status): void {
+            if ($status->wasChanged('solarsystem_id')) {
+                CameraWatching::characterMoved($status->character_id);
+            }
+        });
+    }
+
     /**
      * @return BelongsTo<Character, $this>
      */

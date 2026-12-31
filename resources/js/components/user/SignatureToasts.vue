@@ -8,6 +8,8 @@ import { X } from 'lucide-vue-next';
  * Patch 21: the signature popups' own column, just right of the usual ones
  * (same height, same look), so both can be read when they arrive together.
  */
+defineProps<{ onMap?: boolean }>();
+
 const accent: Record<string, string> = {
     success: 'border-l-green-500',
     error: 'border-l-red-500',
@@ -25,8 +27,8 @@ function press(id: number, button: TSignatureToastButton, event: MouseEvent): vo
 <template>
     <ol
         v-if="signatureToasts.length"
-        class="pointer-events-none fixed top-6 z-[999999999] flex w-[356px] flex-col gap-2"
-        style="left: calc(50% + 190px)"
+        class="pointer-events-none fixed z-[999999999] flex w-[356px] flex-col gap-2"
+        :style="onMap ? { top: '52px', left: 'max(372px, calc(50% - 236px))' } : { top: '24px', left: 'calc(50% + 190px)' }"
         aria-label="Signature notifications"
         @mouseenter="pauseSignatureToasts"
         @mouseleave="resumeSignatureToasts"

@@ -12,6 +12,7 @@ import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { isWormholeClass } from '@/const/solarsystemClasses';
 import { displayAlias } from '@/lib/alias';
+import { driftersText } from '@/lib/drifters';
 import { combatColorHex, combatColorLabel } from '@/lib/combat';
 import { KILL_MARKER_MS, useKillPulses } from '@/composables/useKillPulses';
 import { useCameras } from '@/composables/useCameras';
@@ -103,6 +104,10 @@ const killMarker = computed(() => {
             ago: Math.max(0, Math.floor((Math.max(minuteNow.value, kill.at) - kill.at) / 60_000)),
         })),
     };
+});
+const drifters = computed(() => {
+    if (!system.drifters) return null;
+    return driftersText(system.drifters, minuteNow.value);
 });
 // Patch 62: cameras pinned to this system.
 const { systemCameras } = useCameras();
@@ -269,6 +274,15 @@ function handleSubmit() {
         >
             📹{{ systemCams.length > 1 ? ` ${systemCams.length}` : '' }}
         </button>
+        <!-- 31 Dec: drifters on a D-scan lately. Right-click the system → Drifters to change it. -->
+        <div
+            v-if="drifters"
+            class="absolute right-2 -bottom-2.5 z-10 rounded px-1 text-[10px] leading-4 font-bold whitespace-nowrap ring-1"
+            :class="drifters.missed ? 'bg-neutral-800/90 text-amber-200/70 ring-amber-500/30' : 'bg-amber-900/95 text-amber-100 ring-amber-500/70'"
+            :title="drifters.title"
+        >
+            {{ compact ? `☠${drifters.count}` : drifters.label }}
+        </div>
         <!-- Combat chain: a border in the chain's color; the combat home's is thicker and pulses while someone works the chain -->
         <div
             v-if="chainHex"

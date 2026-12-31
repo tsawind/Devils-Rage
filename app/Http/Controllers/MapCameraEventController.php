@@ -49,6 +49,10 @@ final class MapCameraEventController extends Controller
             // 29 Dec: one of the sender's own characters on that PC changed system right before it.
             'ours' => ['sometimes', 'boolean'],
         ]);
+        // 31 Dec: its character is in another system: this isn't what it was put on.
+        if ($mapCamera->left_at !== null) {
+            return response()->json(['ignored' => true]);
+        }
         // Patch 62p: part of an incident this pilot's cameras already reported (same map, the
         // last few minutes); anything else starts its own.
         $incident = isset($data['incident_id']) ? MapCameraEvent::query()

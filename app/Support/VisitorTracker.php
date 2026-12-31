@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Models\Character;
 use App\Models\CharacterStatus;
 use App\Models\Map;
 use App\Models\MapCamera;
@@ -65,6 +66,41 @@ final class VisitorTracker
             }
         }
         self::record($system, $rows, $by, false);
+    }
+
+    /**
+     * 31 Dec: a pilot's ship linked in chat and copied: "Proizvodilka Denson (Helios)". The name
+     * goes on that ship here; without a scan of it before, the link itself is the sighting.
+     */
+    public static function namePilot(MapSolarsystem $system, string $text, ?string $by): ?MapVisitor
+    {
+        if (preg_match("~^([\\p{L}\\p{N}][\\p{L}\\p{N} '.-]{2,36}) \\(([^()]{2,60})\\)$~u", mb_trim($text), $m) !== 1) {
+            return null;
+        }
+        [, $pilot, $type] = $m;
+        $isShip = Type::query()->where('name', $type)->whereHas('group', fn ($query) => $query->where('category_id', self::SHIP_CATEGORY))->exists();
+        if (! $isShip || Character::query()->where('name', $pilot)->exists()) {
+            return null;
+        }
+        $here = MapVisitor::query()
+            ->where('map_id', $system->map_id)
+            ->where('ship_type', $type)
+            ->where('last_solarsystem_id', $system->solarsystem_id)
+            ->where('ours', false)
+            ->where('last_seen_at', '>', now()->subHours(self::SHOW_HOURS))
+            ->latest('last_seen_at')
+            ->get();
+        $visitor = $here->first(fn (MapVisitor $visitor): bool => mb_strtolower((string) $visitor->pilot_name) === mb_strtolower($pilot))
+            ?? $here->first(fn (MapVisitor $visitor): bool => $visitor->pilot_name === null)
+            ?? new MapVisitor(['map_id' => $system->map_id, 'ship_name' => '', 'ship_type' => $type, 'sightings' => []]);
+        $visitor->fill(['pilot_name' => $pilot]);
+        if (! $visitor->exists) {
+            $visitor->fill(['last_solarsystem_id' => $system->solarsystem_id, 'last_seen_at' => now()]);
+            self::note($visitor, $system->solarsystem_id, $by, true);
+        }
+        $visitor->save();
+
+        return $visitor;
     }
 
     /**

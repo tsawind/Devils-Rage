@@ -35,11 +35,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 final class MapCameraEvent extends Model
 {
-    /** Patch 62f: scan_new / scan_gone (probe scanner results), local_in / local_out (local members). 29 Dec: shrunk (the hole is smaller after a jump). 30 Dec: blind / sighted (the hole left the picture / is back in it). */
-    public const array KINDS = ['activation', 'appeared', 'vanished', 'scan_new', 'scan_gone', 'local_in', 'local_out', 'shrunk', 'blind', 'sighted'];
+    /** Patch 62f: scan_new / scan_gone (probe scanner results), local_in / local_out (local members). 29 Dec: shrunk (the hole is smaller after a jump). 30 Dec: blind / sighted (the hole left the picture / is back in it). 31 Dec: left (its character is in another system). */
+    public const array KINDS = ['activation', 'appeared', 'vanished', 'scan_new', 'scan_gone', 'local_in', 'local_out', 'shrunk', 'blind', 'sighted', 'left'];
 
     /** What says something about the picture, not about somebody jumping. */
-    public const array NOT_A_JUMP = ['shrunk', 'blind', 'sighted'];
+    public const array NOT_A_JUMP = ['shrunk', 'blind', 'sighted', 'left'];
 
     /**
      * @return BelongsTo<MapCamera, $this>

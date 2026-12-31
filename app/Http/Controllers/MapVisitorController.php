@@ -26,6 +26,18 @@ final class MapVisitorController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /** 31 Dec: a pilot's ship link copied in EVE, "Name (Helios)": the name goes on that ship. */
+    public function pilot(CombatScanRequest $request, MapSolarsystem $mapSolarsystem): JsonResponse
+    {
+        $visitor = VisitorTracker::namePilot($mapSolarsystem, (string) $request->validated('body'), $request->validated('pilot'));
+        if (! $visitor instanceof MapVisitor) {
+            return response()->json(['pilot' => null]);
+        }
+        IntelChangedEvent::dispatch($mapSolarsystem->map_id);
+
+        return response()->json(['pilot' => $visitor->pilot_name, 'type' => $visitor->ship_type, 'ship' => $visitor->ship_name]);
+    }
+
     public function combatScan(CombatScanRequest $request, MapSolarsystem $mapSolarsystem): JsonResponse
     {
         VisitorTracker::combatScan($mapSolarsystem, (string) $request->validated('body'), $request->validated('pilot'));

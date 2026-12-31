@@ -11,6 +11,7 @@ use App\Models\IntelGroupMember;
 use App\Models\IntelStructure;
 use App\Models\MapSolarsystem;
 use App\Models\User;
+use App\Support\Drifters;
 use App\Support\DscanIntel;
 use App\Support\StructureAge;
 use App\Support\StructureScan;
@@ -149,6 +150,7 @@ final class SystemIntelController extends Controller
         if ($validated['kind'] === 'dscan') {
             $pilot = $validated['pilot'] ?? null;
             VisitorTracker::dscan($mapSolarsystem, $body, $pilot ?? $this->who($user));
+            Drifters::fromDscan($mapSolarsystem, $body);
             $previous = IntelEntry::query()
                 ->where('map_id', $mapSolarsystem->map_id)
                 ->where('solarsystem_id', $mapSolarsystem->solarsystem_id)

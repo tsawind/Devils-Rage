@@ -18,6 +18,10 @@ import { tryUseMapStore } from '@/map/store/mapStore';
 import { router } from '@inertiajs/vue3';
 import { useEventListener } from '@vueuse/core';
 
+/** 31 Dec: copied within a second of a jump, the new system isn't on the map yet: wait for it (6 s) before saying so. */
+const SOON_MS = 500;
+const SOON_TRIES = 12;
+
 /**
  * Patch 47: a probe scan the desktop app saw copied in EVE goes into the system of the character
  * who copied it. A signature panel showing that system takes it first (usePasteSignatures, same
@@ -31,11 +35,11 @@ export function useDesktopAppScans(): void {
         const scan = (raw as CustomEvent<TAppScan>).detail;
         if (scan && hasScannedShip(scan.text)) sendCombatScan(scan);
         // After the signature panels had their turn.
-        setTimeout(() => {
+        const where = scan ? scanCharacter(scan, page.props.map_characters)?.status?.solarsystem_id : null;
+        const pasteIt = (tries = 0) => {
             if (!scan || scan.claimed || scan.toasted) return;
             const signatures = signatureParser.parseSignatures(scan.text);
             if (!signatures || !signatures.length) return;
-            const where = scanCharacter(scan, page.props.map_characters)?.status?.solarsystem_id;
             // The map on screen now (not the one this listener started with: tabs keep old pages alive).
             const store = tryUseMapStore();
             const system = where && store ? [...store.systems.values()].find((candidate) => candidate.solarsystem_id === where) : null;
@@ -57,6 +61,10 @@ export function useDesktopAppScans(): void {
                 keepPaste(where, `${scan.character_name}'s system`, signatures);
                 return;
             }
+            if (!system && where && tries < SOON_TRIES) {
+                setTimeout(() => pasteIt(tries + 1), SOON_MS);
+                return;
+            }
             if (!system) {
                 scan.toasted = true;
                 // The open system as a one-click way out when the pilot's location isn't known here.
@@ -70,7 +78,8 @@ export function useDesktopAppScans(): void {
                 return;
             }
             paste(system, where);
-        }, 0);
+        };
+        setTimeout(pasteIt, 0);
     });
 
     /**
@@ -102,15 +111,28 @@ export function useDesktopAppScans(): void {
         if (system) void jsonFetch(MapVisitorController.combatScan(system.id).url, 'POST', { body: scan.text.slice(0, 20_000), pilot: scan.character_name });
     }
 
+    /** 31 Dec: a pilot's ship linked in a channel and copied, "Name (Helios)": who flies that ship. */
+    async function nameVisitor(copy: TAppScan): Promise<void> {
+        const text = copy.text.trim();
+        if (!/^[^\n()]{3,37} \([^()\n]{2,60}\)$/.test(text) || /^J\d{6} - /i.test(text)) return;
+        const where = scanCharacter(copy, page.props.map_characters)?.status?.solarsystem_id;
+        const system = [...(tryUseMapStore()?.systems.values() ?? [])].find((candidate) => candidate.solarsystem_id === where);
+        if (!system) return;
+        const answer = await jsonFetch<{ pilot: string | null; type?: string }>(MapVisitorController.pilot(system.id).url, 'POST', { body: text, pilot: copy.character_name });
+        if (!answer?.pilot) return;
+        copy.claimed = true;
+        toast.success(`${answer.pilot} flies that ${answer.type}`, { description: `In ${displayAlias(system.alias) || system.solarsystem?.name || 'that system'}, on the visitor list (the timer button).` });
+    }
+
     /**
      * Patch 57: a D-scan or overview rows with structures copied in EVE: the structures go into
      * that pilot's system's intel (new ones added, known ones marked seen), with an Undo.
      */
     useEventListener(window, APP_INTEL_EVENT, (raw: Event) => {
         const copy = (raw as CustomEvent<TAppScan>).detail;
-        setTimeout(() => {
+        const where = copy ? scanCharacter(copy, page.props.map_characters)?.status?.solarsystem_id : null;
+        const addIt = (tries = 0) => {
             if (!copy || copy.claimed || copy.toasted) return;
-            const where = scanCharacter(copy, page.props.map_characters)?.status?.solarsystem_id;
             const store = tryUseMapStore();
             const system = where && store ? [...store.systems.values()].find((candidate) => candidate.solarsystem_id === where) : null;
             const isDscan = readCopiedText(copy.text).kind === 'dscan';
@@ -122,13 +144,18 @@ export function useDesktopAppScans(): void {
                 send(system);
                 return;
             }
+            if (where && tries < SOON_TRIES) {
+                setTimeout(() => addIt(tries + 1), SOON_MS);
+                return;
+            }
             copy.toasted = true;
             const selected = page.props.selected_map_solarsystem;
             toast.info(`${copy.character_name}'s ${isDscan ? "D-scan wasn't" : "structures weren't"} added`, {
                 description: where ? 'Their system is not on this map yet.' : 'Not sure where they are (is tracking on?).',
                 action: selected ? { label: `Add to ${displayAlias(selected.alias) || selected.solarsystem?.name || 'the open system'}`, onClick: () => send(selected) } : undefined,
             });
-        }, 0);
+        };
+        setTimeout(addIt, 0);
     });
 
     /**
@@ -139,6 +166,7 @@ export function useDesktopAppScans(): void {
     useEventListener(window, APP_COPY_EVENT, (raw: Event) => {
         const copy = (raw as CustomEvent<TAppScan>).detail;
         setTimeout(() => {
+            if (copy && !copy.claimed && !copy.toasted) void nameVisitor(copy);
             if (!copy || copy.claimed || copy.toasted || !hasStructureLink(copy.text)) return;
             const store = tryUseMapStore();
             const systems = store ? [...store.systems.values()] : [];

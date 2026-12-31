@@ -42,6 +42,7 @@ final class UpdateMapSolarsystemRequest extends FormRequest
             'position_y' => ['nullable', Rule::numeric()->min($grid_size)->max($max_size_y - $grid_size)],
             'status' => ['nullable', 'sometimes', Rule::enum(MapSolarsystemStatus::class)],
             'pinned' => ['boolean'],
+            'drifters' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:50'],
             'notes' => ['nullable', 'string', 'max:65535'],
         ];
     }

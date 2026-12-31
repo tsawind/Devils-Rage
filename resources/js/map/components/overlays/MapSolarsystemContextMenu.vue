@@ -32,7 +32,7 @@ import { updateMapSolarsystem } from '@/map/actions/updateMapSolarsystem';
 import { useAddConnectionDialog } from '@/map/interactions/useAddConnectionDialog';
 import { TMapSolarsystem } from '@/pages/maps';
 import { TMapSolarsystemStatus } from '@/types/models';
-import { Brush, Check, Megaphone, ClipboardCopy, Compass, Eraser, Eye, Flag, Home, ListRestart, Map, MapPin, Navigation, NotebookPen, Pin, ShieldAlert, Route, Scissors, Trash2, Users, Volume2, VolumeX, Waypoints, Zap } from 'lucide-vue-next';
+import { Brush, Check, Megaphone, ClipboardCopy, Compass, Eraser, Eye, Flag, Home, ListRestart, Map, MapPin, Navigation, NotebookPen, Pin, ShieldAlert, Route, Scissors, Skull, Trash2, Users, Volume2, VolumeX, Waypoints, Zap } from 'lucide-vue-next';
 import { isSystemMuted, setSystemMuted } from '@/lib/mutedSystems';
 import { setConnectionWatched } from '@/map/actions/holeChecked';
 import { chainParents } from '@/map/store/derived';
@@ -214,6 +214,20 @@ const inbound = computed(() => {
             <Users class="size-4" />
             Who's in Local
         </ContextMenuItem>
+        <!-- 31 Dec: drifters there for now (a D-scan notes them by itself) -->
+        <ContextMenuSub v-if="can_write">
+            <ContextMenuSubTrigger>
+                <Skull class="size-4" />
+                Drifters{{ map_solarsystem.drifters ? ` (${map_solarsystem.drifters.count})` : '' }}
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+                <ContextMenuItem v-for="count in 6" :key="count" @select="updateMapSolarsystem(map_solarsystem, { drifters: count })">{{ count }}</ContextMenuItem>
+                <template v-if="map_solarsystem.drifters">
+                    <ContextMenuSeparator />
+                    <ContextMenuItem @select="updateMapSolarsystem(map_solarsystem, { drifters: null })">Gone</ContextMenuItem>
+                </template>
+            </ContextMenuSubContent>
+        </ContextMenuSub>
         <ContextMenuItem @select="handleAddConnection" v-if="can_write">
             <Waypoints class="size-4" />
             Add connection

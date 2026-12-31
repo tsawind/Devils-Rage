@@ -23,6 +23,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { greenTotal, isk } from '@/lib/greenSites';
 import { useCombat } from '@/composables/combat/useCombat';
+import { latestScan, scanSinceJump } from '@/composables/signatures/latestScan';
 import { recentJump } from '@/composables/signatures/recentJump';
 import { armHole } from '@/composables/signatures/armHole';
 import { clearHeldWayBack, copyHeldWayBack, heldWayBack, PASTE_SIGNATURES_EVENT } from '@/composables/signatures/wayBack';
@@ -395,6 +396,11 @@ useEventListener(window, PASTE_SIGNATURES_EVENT, () => {
     if (can_write.value && !props.popout) pasteSignatures();
 });
 
+/** This scan's way back is found (or asked about): no second look at it. */
+function wayBackSettled(): void {
+    if (latestScan.value) latestScan.value.handled = true;
+}
+
 async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
     // The map's copy of this system before the server's update, for the static check.
     const before = map_system.value;
@@ -433,6 +439,7 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
             const onGrid = fresh.filter((signature) => distances.get(signature.signature_id ?? '')?.onGrid);
             const match = pasted.length === 1 ? fresh[0] : onGrid.length === 1 ? onGrid[0] : undefined;
             if (match) {
+                wayBackSettled();
                 absorbSignature(row.id, match.id, () =>
                     toast.success(`${match.signature_id} is the hole typed from the map`, { description: 'Its ID was filled in; no second row.' }),
                 );
@@ -451,6 +458,7 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
     // 30 Dec: with two holes to that system, both have to be known.
     const waysBack = jump ? connections.value.filter((connection) => connection.type !== 'stargate' && connection.target.solarsystem_id === jump.fromSolarsystemId) : [];
     const return_known = waysBack.length > 0 && waysBack.every(namedHere);
+    if (return_known) wayBackSettled();
 
     // Patch 42g: the return hole is already linked: this paste copies its way back (the better one).
     if (return_known && jump && heldWayBack.value && !heldWayBack.value.alt) {
@@ -465,6 +473,9 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
             !dismissed_connections.has(connection.id) &&
             !hasNamedSignatureIn(connection, system.id),
     );
+
+    // 31 Dec: right after a jump whose pipe isn't on the map yet: the one hole here is the way back, not the next one.
+    if (jump && waysBack.length === 0 && Date.now() - jump.at <= AUTO_LINK_WINDOW_MS) return;
 
     // Patch 13: in combat mode, once the way back is known, a paste arms your next hole.
     if (is_combat.value && can_write.value && (return_known || open.length === 0) && armFromPaste(pasted, system)) return;
@@ -490,6 +501,7 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
     if (pasted.length === 1 && jump) {
         const only = system.signatures.find((signature) => signature.signature_id === pasted[0].signature_id);
         if (only && !only.map_connection_id && (isWormholeSignature(only) || !only.signature_category_id)) {
+            wayBackSettled();
             linkReturnHole(only, ordered[0], true);
             return;
         }
@@ -497,6 +509,7 @@ async function handlePastedScan(pasted: TRawSignature[]): Promise<void> {
 
     const decision = decideReturnHole({ candidates, jumpedAt: jump?.at ?? null, now: Date.now() });
     if (decision.mode === 'none') return;
+    wayBackSettled();
 
     if (decision.mode === 'auto') {
         const candidate = candidates.find((entry) => entry.id === decision.candidateId);
@@ -692,6 +705,20 @@ const auto_link_seconds = computed(() => {
 
     return Math.max(0, Math.ceil((AUTO_LINK_WINDOW_MS - (now.value.getTime() - jump.at)) / 1000));
 });
+
+// 31 Dec: the app put the scan on the map before this panel followed the jump (or before the
+// jump's pipe was there): look for the way back in it now that both are here.
+watch(
+    () => [props.map_solarsystem?.id, latestScan.value?.at, auto_link_seconds.value > 0, connections.value.length, signatures.value.length] as const,
+    () => {
+        setTimeout(() => {
+            const system = props.map_solarsystem;
+            const scan = latestScan.value;
+            if (!system || !can_write.value || auto_link_seconds.value === 0 || return_dialog_open.value) return;
+            if (scanSinceJump(scan, system.id, recentJump.value)) void handlePastedScan(scan.signatures);
+        }, 500);
+    },
+);
 
 function handleReturnSkip(connectionIds: number[]): void {
     for (const id of connectionIds) dismissed_connections.add(id);
