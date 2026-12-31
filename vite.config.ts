@@ -5,8 +5,8 @@ import vue from '@vitejs/plugin-vue';
 import laravel from 'laravel-vite-plugin';
 import { execSync } from 'node:child_process';
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { VitePWA, type VitePluginPWAAPI } from 'vite-plugin-pwa';
 
 const env = loadEnv(process.env.NODE_ENV ?? 'production', process.cwd(), '');
 
@@ -37,6 +37,24 @@ function generateStaticDataPlugin() {
         },
         configureServer() {
             runGenerateStaticData();
+        },
+    };
+}
+
+/**
+ * 31 Dec: the PWA plugin lists its manifest at /manifest.webmanifest, but it's served from /build/.
+ * That one "not found" stopped the service worker from ever being installed.
+ */
+function serviceWorkerWithoutManifest(): Plugin {
+    let plugins: readonly Plugin[] = [];
+    return {
+        name: 'service-worker-without-manifest',
+        configResolved(config) {
+            plugins = config.plugins;
+        },
+        buildStart() {
+            const pwa = plugins.find((plugin) => plugin.name === 'vite-plugin-pwa')?.api as VitePluginPWAAPI | undefined;
+            pwa?.extendManifestEntries((entries) => entries.filter((entry) => (typeof entry === 'string' ? entry : entry.url) !== 'manifest.webmanifest'));
         },
     };
 }
@@ -89,7 +107,8 @@ export default defineConfig({
                 modifyURLPrefix: { '': '/build/' },
                 navigateFallback: null,
                 cleanupOutdatedCaches: true,
-                importScripts: ['/sw-legacy-cleanup.js'],
+                // 31 Dec: sw-map-copy.js shows the last map kept on this PC when the mapper doesn't answer.
+                importScripts: ['/sw-legacy-cleanup.js', '/sw-map-copy.js'],
                 maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
             },
             manifest: {
@@ -149,6 +168,7 @@ export default defineConfig({
                 ],
             },
         }),
+        serviceWorkerWithoutManifest(),
     ],
     resolve: {
         alias: {

@@ -26,6 +26,8 @@ import { chainAliases } from '@/lib/combat';
 import { groupSignatureOptions } from '@/lib/signatureCompatibility';
 import { isWormholeSystem } from '@/lib/solarsystem';
 import { disarmSignature } from '@/map/actions/arm';
+import { useOutbox } from '@/composables/signatures/useOutbox';
+import { serverAway } from '@/lib/serverReconnect';
 import { requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { useMapStore } from '@/map/store/mapStore';
 import { updateMapSolarsystem } from '@/map/actions/updateMapSolarsystem';
@@ -197,7 +199,7 @@ export function useTracking() {
      * mapped live in the page props, and there is one prompt): your main's and any tracked
      * alt's. A jump waits while another one is being mapped or prompted.
      */
-    type TJump = { from: number; to: number; byMain: boolean; name: string | null };
+    type TJump = { from: number; to: number; byMain: boolean; name: string | null; characterId: number; onDone?: () => void };
     const jump_queue: TJump[] = [];
     let jump_running = false;
     const current_jump = ref<TJump | null>(null);
@@ -227,8 +229,31 @@ export function useTracking() {
     function finishJump(): void {
         if (!jump_running) return;
         jump_running = false;
+        current_jump.value?.onDone?.();
         runNextJump();
     }
+
+    const { trackedIds } = useTrackedAlts();
+    // 31 Dec: jumps and scans from while the mapper was away. This window does those of its own pilots.
+    const outbox = useOutbox({
+        slug: () => page.props.map?.slug ?? null,
+        isMine: (characterId) => {
+            if (!map_user_settings.value.is_tracking) return false;
+            if (characterId === character.value?.id) return mapsMainHere(page.props.map?.slug ?? null, characterId);
+            return !soloTab.value && trackedIds(page.props.map?.slug).has(characterId) && mapsAltHere(page.props.map?.slug ?? null, characterId);
+        },
+        isOnMap: (solarsystemId) => map_solarsystems.value.some((system) => system.solarsystem_id === solarsystemId),
+        jump: (move) =>
+            new Promise((resolve) => {
+                const byMain = move.characterId === character.value?.id;
+                enqueueJump({ from: move.from, to: move.to, byMain, name: byMain ? null : move.name, characterId: move.characterId, onDone: resolve });
+            }),
+        unfinished: () => {
+            const jumps = [...(jump_running && current_jump.value ? [current_jump.value] : []), ...jump_queue.splice(0)];
+            const pilots = page.props.map_characters ?? [];
+            return jumps.map((jump) => ({ characterId: jump.characterId, name: jump.name ?? pilots.find((pilot) => pilot.id === jump.characterId)?.name ?? '', from: jump.from, to: jump.to }));
+        },
+    });
 
     // A prompted jump is done once its prompt closes (answered or dismissed).
     watch(show_signature_modal, (open) => {
@@ -249,13 +274,14 @@ export function useTracking() {
             if (!mapsMainHere(page.props.map?.slug ?? null, new_character_id ?? null)) return;
 
             if (wokeUpThere(character.value?.status, new_solarsystem_id)) return;
+            // 31 Dec: kept while the mapper was away: put in one by one (useOutbox).
+            if (serverAway.value || outbox.covers(character.value?.name ?? null, old_solarsystem_id, new_solarsystem_id)) return;
 
-            enqueueJump({ from: old_solarsystem_id, to: new_solarsystem_id, byMain: true, name: null });
+            enqueueJump({ from: old_solarsystem_id, to: new_solarsystem_id, byMain: true, name: null, characterId: new_character_id! });
         },
     );
 
     // Patch 24: your tracked alts (several at once): their jumps are mapped like your main's.
-    const { trackedIds } = useTrackedAlts();
     // Patch 25: alts' jumps can skip the clipboard and the "which signature?" prompt.
     const { altClipboard, altPrompts } = useCharacterPills();
     // Patch 39: windows tell each other their map and main; each character is mapped by one window.
@@ -287,7 +313,8 @@ export function useTracking() {
         for (const [id, alt] of now) {
             const was = before?.get(id)?.solarsystem_id ?? null;
             if (!alt.solarsystem_id || !was || alt.solarsystem_id === was || alt.woke) continue;
-            enqueueJump({ from: was, to: alt.solarsystem_id, byMain: false, name: alt.name });
+            if (serverAway.value || outbox.covers(alt.name, was, alt.solarsystem_id)) continue;
+            enqueueJump({ from: was, to: alt.solarsystem_id, byMain: false, name: alt.name, characterId: id });
         }
     });
 

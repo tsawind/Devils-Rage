@@ -8,6 +8,7 @@ import { preloadSovereigntyData } from './composables/useSovereigntyData';
 import { preloadStaticData } from './composables/useStaticData';
 import { followFocus } from './lib/calm';
 import { tellAppKnownCharacters } from './lib/desktopApp';
+import { forgetMapCopy } from './lib/mapCopy';
 import { initServerReconnect } from './lib/serverReconnect';
 import { driverFromUrl, driverHeaders, initDriver, initSolo } from './lib/windowDriver';
 
@@ -44,6 +45,12 @@ router.on('before', (event) => {
 router.on('navigate', (event) => {
     const user = (event.detail.page.props as { auth?: { user?: { characters?: { id: number; name: string }[] } | null } }).auth?.user;
     tellAppKnownCharacters(user?.characters);
+});
+
+// 31 Dec: signed out: the map kept on this PC goes too.
+router.on('navigate', (event) => {
+    const auth = (event.detail.page.props as { auth?: { user?: unknown } }).auth;
+    if (auth && !auth.user) void forgetMapCopy();
 });
 
 void preloadStaticData();
