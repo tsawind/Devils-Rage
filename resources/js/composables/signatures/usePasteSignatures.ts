@@ -13,6 +13,7 @@ import { useEventListener } from '@vueuse/core';
 import { computed, type MaybeRefOrGetter, ref, toValue, watch } from 'vue';
 import { signatureToast as toast } from '@/lib/signatureToast';
 import { copyHeldWayBack, heldWayBack } from '@/composables/signatures/wayBack';
+import { pasteLocal } from '@/composables/useLocalScan';
 import { displayAlias } from '@/lib/alias';
 import { requestStaticCheck } from '@/composables/signatures/useStaticCertainty';
 import { tryUseMapStore } from '@/map/store/mapStore';
@@ -96,6 +97,9 @@ export function usePasteSignatures(
             toast.error('No text found in clipboard.');
             return;
         }
+        // 31 Dec: names, one a line: who's in Local.
+        const system = toValue(map_solarsystem)!;
+        if (pasteLocal(clipboardData, { slug: page.props.map.slug, solarsystemId: system.solarsystem_id, label: displayAlias(system.alias) || system.solarsystem?.name || 'this system' })) return;
         const signatures = signatureParser.parseSignatures(clipboardData);
         if (!signatures) {
             toast.error('Failed to parse signatures from clipboard.');

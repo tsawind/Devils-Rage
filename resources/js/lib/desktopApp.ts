@@ -86,6 +86,8 @@ export const APP_SCAN_EVENT = 'devils-rage-app:scan';
 export const APP_INTEL_EVENT = 'devils-rage-app:intel';
 /** Patch 58: any short copy from an EVE window (a structure's name); only an open intel window uses it. */
 export const APP_COPY_EVENT = 'devils-rage-app:copy';
+/** 31 Dec: a Local member list, the characters hidden on this PC taken off by the app. */
+export const APP_LOCAL_EVENT = 'devils-rage-app:local';
 
 /**
  * Patch 52: who copied the scan, among the characters on this map. By id when the app knows it

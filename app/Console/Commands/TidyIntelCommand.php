@@ -43,6 +43,8 @@ final class TidyIntelCommand extends AppCommand
             ->whereNotNull('data->pilot')
             ->where('created_at', '<', now()->subDays(self::SCAN_DAYS))
             ->delete();
+        // 31 Dec: who was in Local two weeks ago helps nobody.
+        IntelEntry::query()->where('kind', 'local')->where('created_at', '<', now()->subDays(self::SCAN_DAYS))->delete();
 
         $this->info(sprintf('Structures gone: %d, old D-scans dropped: %d', $gone, $dropped));
 

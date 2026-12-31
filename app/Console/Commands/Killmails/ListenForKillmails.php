@@ -15,6 +15,7 @@ use App\Models\Killmail;
 use App\Models\Map;
 use App\Models\Solarsystem;
 use App\Models\Type;
+use App\Support\PilotShips;
 use Date;
 use Illuminate\Container\Attributes\Config;
 use Illuminate\Support\Facades\Cache;
@@ -146,6 +147,11 @@ final class ListenForKillmails extends AppCommand
         }
 
         $this->notifyMaps($stored);
+        try {
+            PilotShips::count($stored);
+        } catch (Throwable $e) {
+            $this->error(sprintf('Pilots of kill %d not counted: %s', $stored->id, $e->getMessage()));
+        }
 
         // Patch 54: Discord alerts (e.g. #daisy-chain-kills) go out now, not after the queue's
         // location checks; the queue is the fallback if running it here fails.

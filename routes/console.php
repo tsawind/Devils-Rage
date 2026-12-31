@@ -12,6 +12,7 @@ use App\Console\Commands\GenerateStaticDataCommand;
 use App\Console\Commands\GetServerStatusCommand;
 use App\Console\Commands\Killmails\AnalyzeWormholeSystems;
 use App\Console\Commands\TidyIntelCommand;
+use App\Console\Commands\Killmails\FillPilotShipsCommand;
 use App\Console\Commands\Killmails\GetKillmailsForLast90DaysCommand;
 use App\Console\Commands\Killmails\PurgeOldKillmailsCommand;
 use App\Console\Commands\MapAccess\PurgeExpiredMapAccessCommand;
@@ -42,6 +43,8 @@ Schedule::command(DeleteOldSignaturesCommand::class)->runInBackground()->everyTe
 Schedule::command(PruneUnclaimedConnectionJumpsCommand::class)->runInBackground()->everyTenMinutes()->withoutOverlapping();
 Schedule::command(GetKillmailsForLast90DaysCommand::class)->runInBackground()->weekly();
 Schedule::command(PurgeOldKillmailsCommand::class)->runInBackground()->daily();
+// 31 Dec: what each pilot flies, for the Local scanner: the older kills are counted bit by bit.
+Schedule::command(FillPilotShipsCommand::class)->runInBackground()->everyTwoMinutes()->withoutOverlapping(expiresAt: 5);
 Schedule::command(PurgeExpiredMapAccessCommand::class)->runInBackground()->everyTenMinutes()->withoutOverlapping();
 Schedule::command(PruneBatchesCommand::class)->daily();
 Schedule::command(AnalyzeWormholeSystems::class)->runInBackground()->daily()->withoutOverlapping();

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import SystemIntelController from '@/actions/App/Http/Controllers/SystemIntelController';
 import WatchBoardController from '@/actions/App/Http/Controllers/WatchBoardController';
+import LocalSummary from '@/components/intel/LocalSummary.vue';
 import ScanSummary from '@/components/intel/ScanSummary.vue';
 import { Dialog, DialogDescription, DialogScrollContent, DialogTitle } from '@/components/ui/dialog';
 import usePermission from '@/composables/usePermission';
 import StructureTimerInput from '@/components/intel/StructureTimerInput.vue';
 import SystemIntelligence from '@/components/intel/SystemIntelligence.vue';
 import { jsonFetch } from '@/lib/jsonFetch';
+import type { TLocalScan } from '@/lib/localList';
 import type { TScan } from '@/lib/watchBoard';
 import type { TSystemIntelligence } from '@/types/models';
 import { APP_COPY_EVENT, APP_INTEL_EVENT, type TAppScan } from '@/lib/desktopApp';
@@ -483,6 +485,7 @@ const KIND_BADGES: Record<string, string> = {
     fit: 'bg-violet-900/60 text-violet-100',
     screenshot: 'bg-amber-900/60 text-amber-100',
     note: 'bg-neutral-700 text-neutral-100',
+    local: 'bg-orange-900/60 text-orange-100',
 };
 </script>
 
@@ -708,6 +711,7 @@ const KIND_BADGES: Record<string, string> = {
                                     <pre class="max-h-60 overflow-auto font-mono whitespace-pre-wrap">{{ entry.body }}</pre>
                                 </details>
                             </template>
+                            <LocalSummary v-else-if="entry.kind === 'local' && entry.data" short :scan="entry.data as unknown as TLocalScan" />
                             <pre v-else-if="entry.kind === 'fit'" class="font-mono whitespace-pre-wrap">{{ entry.body }}</pre>
                             <a v-else-if="entry.kind === 'screenshot' && entry.image_url" :href="entry.image_url" target="_blank" rel="noopener" class="flex flex-col gap-1">
                                 <img :src="entry.image_url" :alt="entry.body || 'Screenshot'" class="max-h-56 self-start rounded border border-border object-contain" loading="lazy" />
