@@ -6,6 +6,7 @@ namespace App\Actions\Tracking;
 
 use App\Actions\MapConnections\RecordMapConnectionJumpAction;
 use App\Jobs\Characters\DispatchCharacterStatusEvents;
+use App\Jobs\Characters\UpdateCharacterLocation;
 use App\Models\CharacterStatus;
 use App\Support\LocationTiming;
 use DateTimeInterface;
@@ -90,6 +91,11 @@ final readonly class ProbeLocationsAction
         $status->refresh();
         $previous = $status->solarsystem_id;
         if ($previous === $systemId) {
+            // 30 Dec: just arrived and docked: its ship tells whether it woke up in a clone.
+            if (CloneWakeAction::undecided($status->character_id, $systemId, $response->json('station_id'), $response->json('structure_id'))) {
+                UpdateCharacterLocation::dispatch($status->id);
+            }
+
             return false;
         }
         // The desktop app read a jump from the chat log moments ago: ESI may still lag behind it.
@@ -97,6 +103,7 @@ final readonly class ProbeLocationsAction
             return false;
         }
 
+        CloneWakeAction::moving($status, $systemId);
         $status->update([
             'solarsystem_id' => $systemId,
             'station_id' => $response->json('station_id'),
@@ -109,6 +116,10 @@ final readonly class ProbeLocationsAction
             $this->recordJumpAction->handle($status->character_id, $previous, $systemId, $status->ship_type_id, $status->ship_name);
         } catch (Throwable $exception) {
             Log::warning(sprintf('Failed to record connection jump for character %d', $status->character_id), ['exception' => $exception]);
+        }
+
+        if (CloneWakeAction::undecided($status->character_id, $systemId, $response->json('station_id'), $response->json('structure_id'))) {
+            UpdateCharacterLocation::dispatch($status->id);
         }
 
         return true;

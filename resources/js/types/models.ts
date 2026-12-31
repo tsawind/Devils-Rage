@@ -316,6 +316,8 @@ export type TCharacterStatus = {
     station_id: number | null;
     structure_id: number | null;
     structure_name?: string | null;
+    /** 30 Dec: it died (or clone jumped) moments ago and woke up here: no hole was jumped. */
+    woke_up?: { from_solarsystem_id: number; to_solarsystem_id: number; died: boolean; at: string } | null;
     last_online_at: string | null;
     checked_last_online_at: string | null;
     checked_location_at: string | null;

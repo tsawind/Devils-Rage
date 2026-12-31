@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Actions\Tracking\CloneWakeAction;
 use App\Models\CharacterStatus;
 use App\Models\StructureName;
 use Illuminate\Http\Request;
@@ -32,6 +33,8 @@ final class CharacterStatusResource extends JsonResource
             'ship_name' => $this->ship_name,
             'ship_type' => $this->shipType?->toResource(TypeResource::class),
             'is_online' => $this->is_online,
+            // 30 Dec: died or clone jumped moments ago (always docked).
+            'woke_up' => $this->station_id || $this->structure_id ? CloneWakeAction::woke($this->character_id) : null,
             'last_online_at' => $this->last_online_at,
         ];
     }
