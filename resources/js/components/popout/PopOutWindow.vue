@@ -3,6 +3,7 @@ import PopOutController from '@/actions/App/Http/Controllers/PopOutController';
 import { CharacterImage } from '@/components/images';
 import Signatures from '@/components/signatures/Signatures.vue';
 import { heldWayBack } from '@/composables/signatures/wayBack';
+import { usePopOutTools } from '@/composables/usePopOutTools';
 import { useStaticSolarsystems } from '@/composables/useStaticSolarsystems';
 import { displayAlias } from '@/lib/alias';
 import { visibleBookmarkName } from '@/lib/bookmark';
@@ -20,6 +21,7 @@ import type { TMapConfig } from '@/types/map';
 import type { TCharacter } from '@/types/models';
 import { usePage } from '@inertiajs/vue3';
 import { useEventListener, useIntervalFn, useLocalStorage } from '@vueuse/core';
+import { ChevronsDown, ChevronsUp, EyeOff, Lock, LockOpen, MousePointerBan, MousePointerClick, Pin, PinOff } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, provide, ref, watch } from 'vue';
 
 /**
@@ -40,6 +42,13 @@ const { map_solarsystems } = useMapSolarsystems();
 const { resolveSolarsystem } = useStaticSolarsystems();
 
 const target = computed(() => popOutWindow.value?.document.body ?? null);
+
+// 31 Dec: the top bar's own buttons: fold up, lock, click-through, stick to its client.
+const topBar = ref<HTMLElement | null>(null);
+const toolBox = ref<HTMLElement | null>(null);
+const { tools, boxHidden, app: popOutApp, canFold, toggleFold, toggleLock, toggleStick, toggleThrough, hideBox, barDoubleClicked } = usePopOutTools(topBar, toolBox);
+const TOOL = 'flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground';
+const TOOL_ON = 'flex size-5 items-center justify-center rounded bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30';
 
 // Patch 42d: menus, selects and popovers in the pop-out open in the pop-out; prompts the main
 // window draws (rename, add a note, …) open there too while you're working in the pop-out.
@@ -74,11 +83,12 @@ for (const type of ['pointerdown', 'pointerover'] as const) {
     }, { capture: true, passive: true });
 }
 watch(
-    target,
-    (body) => {
-        if (!body) workingInPopOut.value = null;
-        // Patch 53: questions the mapper asks open here while the main window isn't in front.
-        openPopOutBody.value = body;
+    [target, () => tools.value.folded || tools.value.through],
+    ([body, small]) => {
+        if (!body || small) workingInPopOut.value = null;
+        // Patch 53: questions the mapper asks open here while the main window isn't in front
+        // (31 Dec: not in one that's folded up or clicked through).
+        openPopOutBody.value = small ? null : body;
     },
     { immediate: true },
 );
@@ -194,7 +204,7 @@ onBeforeUnmount(() => closePopOut());
     <Teleport v-if="target && popOut" :to="target">
         <div class="flex h-screen flex-col overflow-hidden border-2 bg-background text-sm text-foreground" :style="{ borderColor: popOut.color }">
             <!-- Top bar -->
-            <div class="flex items-center gap-2 border-b border-border px-2 py-1">
+            <div ref="topBar" class="flex shrink-0 items-center gap-2 px-2 py-1 whitespace-nowrap" :class="{ 'border-b border-border': !tools.folded }" :title="canFold ? 'Double-click: fold up / open' : undefined" @dblclick="barDoubleClicked">
                 <CharacterImage :character_id="popOut.characterId" :character_name="popOut.name" class="size-5 rounded" />
                 <span class="truncate font-semibold">{{ popOut.name }}</span>
                 <span v-if="character?.status?.ship_type" class="truncate text-xs text-muted-foreground">{{ character.status.ship_type.name }}</span>
@@ -214,11 +224,59 @@ onBeforeUnmount(() => closePopOut());
                 >
                     ⧉ {{ visibleBookmarkName(wayBack.name) }}
                 </button>
-                <button type="button" class="ml-auto rounded px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" title="Close the pop-out" @click="closePopOut()">✕</button>
+                <button
+                    v-if="tools.folded && jumpChoice"
+                    type="button"
+                    class="rounded bg-amber-500/80 px-2 py-0.5 text-[11px] font-semibold text-black hover:bg-amber-400"
+                    title="Open the pop-out to say which hole it was"
+                    @click="toggleFold"
+                >
+                    Which hole?
+                </button>
+                <div
+                    ref="toolBox"
+                    class="ml-auto flex shrink-0 items-center gap-0.5 rounded bg-background"
+                    :class="{ 'ring-1 ring-cyan-400/70': tools.through && !boxHidden, 'opacity-30': tools.through && boxHidden }"
+                >
+                    <template v-if="popOutApp">
+                        <button
+                            type="button"
+                            :class="tools.through ? TOOL_ON : TOOL"
+                            :title="tools.through ? 'Clicks go through to EVE, except on these buttons. Click: the pop-out takes clicks again' : 'Click-through: clicks go to EVE under the pop-out (these buttons stay clickable)'"
+                            @click="toggleThrough"
+                        >
+                            <MousePointerBan v-if="tools.through" class="size-3.5" /><MousePointerClick v-else class="size-3.5" />
+                        </button>
+                        <button
+                            v-if="tools.through"
+                            type="button"
+                            :class="TOOL"
+                            :title="`Make these buttons click-through too. To get them back: click ${popOut.name}'s pop-out icon on its tab in the mapper`"
+                            @click="hideBox"
+                        >
+                            <EyeOff class="size-3.5" />
+                        </button>
+                        <button type="button" :class="tools.locked ? TOOL_ON : TOOL" :title="tools.locked ? 'Locked: can\'t be moved or resized. Click to unlock' : 'Lock it where it is, at this size'" @click="toggleLock">
+                            <Lock v-if="tools.locked" class="size-3.5" /><LockOpen v-else class="size-3.5" />
+                        </button>
+                        <button
+                            type="button"
+                            :class="tools.stuck ? TOOL_ON : TOOL"
+                            :title="tools.stuck ? `Stuck to ${popOut.name}'s client: moves with it, and only shows while you see that client. Click to let it go` : `Stick it to ${popOut.name}'s client: it moves with it, and only shows while you see that client`"
+                            @click="toggleStick"
+                        >
+                            <Pin v-if="tools.stuck" class="size-3.5" /><PinOff v-else class="size-3.5" />
+                        </button>
+                    </template>
+                    <button v-if="canFold" type="button" :class="TOOL" :title="tools.folded ? 'Open it again (or double-click the bar)' : 'Fold it up into this bar (or double-click the bar)'" @click="toggleFold">
+                        <ChevronsDown v-if="tools.folded" class="size-3.5" /><ChevronsUp v-else class="size-3.5" />
+                    </button>
+                    <button type="button" class="rounded px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" title="Close the pop-out" @click="closePopOut()">✕</button>
+                </div>
             </div>
 
             <!-- Patch 47: the jump prompt, answered from on top of EVE -->
-            <div v-if="jumpChoice" class="border-b border-amber-500/50 bg-amber-500/10 px-2 py-1.5">
+            <div v-if="jumpChoice && !tools.folded" class="border-b border-amber-500/50 bg-amber-500/10 px-2 py-1.5">
                 <div class="mb-1 flex items-center gap-2 text-xs">
                     <span class="font-semibold text-amber-300">Which hole did {{ jumpChoice.characterName ?? 'you' }} come through?</span>
                     <span class="truncate text-muted-foreground">{{ jumpChoice.from }} → {{ jumpChoice.to }}</span>
@@ -242,10 +300,11 @@ onBeforeUnmount(() => closePopOut());
                 </div>
             </div>
 
-            <div class="flex min-h-0 flex-1">
+            <!-- Folded up, the signature panel stays alive (it takes this character's scans); the map rests -->
+            <div v-show="!tools.folded" class="flex min-h-0 flex-1">
                 <!-- The map around the character: ◂ folds it away and the window shrinks by its width -->
                 <div v-if="mapOpen" ref="mapPane" class="relative min-w-0 flex-1 border-r border-border">
-                    <MapRoot :map="map" :config="config" popout :follow-solarsystem-id="hereId" />
+                    <MapRoot v-if="!tools.folded" :map="map" :config="config" popout :follow-solarsystem-id="hereId" />
                     <button
                         type="button"
                         class="absolute top-1 right-1 z-40 rounded bg-neutral-800/80 px-1.5 text-xs text-neutral-300 hover:bg-neutral-700"
