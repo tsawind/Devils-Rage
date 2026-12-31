@@ -49,6 +49,7 @@ final readonly class ReportAppLocationAction
             return false;
         }
 
+        CloneWakeAction::moving($status, $solarsystem->id);
         $status->update([
             'solarsystem_id' => $solarsystem->id,
             'station_id' => null,

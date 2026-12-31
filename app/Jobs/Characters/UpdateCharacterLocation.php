@@ -6,6 +6,7 @@ namespace App\Jobs\Characters;
 
 use App\Actions\MapConnections\RecordMapConnectionJumpAction;
 use App\Actions\ShipHistories\UpdateShipHistoryAction;
+use App\Actions\Tracking\CloneWakeAction;
 use App\Actions\Tracking\ReportAppLocationAction;
 use App\Models\CharacterStatus;
 use App\Support\LocationTiming;
@@ -38,7 +39,7 @@ final class UpdateCharacterLocation implements ShouldQueue
      * @throws Throwable
      * @throws ConnectionException
      */
-    public function handle(Esi $esi, UpdateShipHistoryAction $action, RecordMapConnectionJumpAction $recordJumpAction): void
+    public function handle(Esi $esi, UpdateShipHistoryAction $action, RecordMapConnectionJumpAction $recordJumpAction, CloneWakeAction $cloneWake): void
     {
         $characterStatus = CharacterStatus::query()->find($this->character_status_id);
 
@@ -61,6 +62,7 @@ final class UpdateCharacterLocation implements ShouldQueue
         $previous_solarsystem_id = $characterStatus->solarsystem_id;
         $appTrusted = $characterStatus->app_location_at?->gt(now()->subSeconds(ReportAppLocationAction::TRUSTED_FOR_SECONDS)) ?? false;
         if ($location->solar_system_id !== $characterStatus->solarsystem_id && ! $appTrusted) {
+            CloneWakeAction::moving($characterStatus, $location->solar_system_id);
             $characterStatus->update([
                 'solarsystem_id' => $location->solar_system_id,
                 'station_id' => $location->station_id,
@@ -118,6 +120,11 @@ final class UpdateCharacterLocation implements ShouldQueue
         if ($characterStatus->wasChanged()) {
             // Mark that event should be dispatched
             $characterStatus->update(['event_queued_at' => now()]);
+        }
+
+        // 30 Dec: died or clone jumped, not through a hole: no jump to log.
+        if ($cloneWake->check($characterStatus)) {
+            return;
         }
 
         $this->recordJump($recordJumpAction, $characterStatus, $previous_solarsystem_id, $location, $ship);

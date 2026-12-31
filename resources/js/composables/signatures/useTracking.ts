@@ -11,7 +11,8 @@ import { useTrackingSystems } from '@/composables/useTrackingSystems';
 import { announce, joinWindows, mapsAltHere, mapsMainHere } from '@/lib/windowRegistry';
 import { soloTab } from '@/lib/windowDriver';
 import { useCombat } from '@/composables/combat/useCombat';
-import { offerWayBack } from '@/composables/signatures/wayBack';
+import { clearHeldWayBack, heldWayBack, offerWayBack } from '@/composables/signatures/wayBack';
+import { wokeUpText, wokeUpThere } from '@/lib/wokeUp';
 import useUser from '@/composables/useUser';
 import { aliasTargetKind, displayAlias, isIgnoredAlias, staticSlotAlias, staticSlotAliasAt, suggestAlias } from '@/lib/alias';
 import { askLoop } from '@/composables/signatures/loopPrompt';
@@ -247,6 +248,8 @@ export function useTracking() {
             // Patch 39: an older window on this map with the same main maps it.
             if (!mapsMainHere(page.props.map?.slug ?? null, new_character_id ?? null)) return;
 
+            if (wokeUpThere(character.value?.status, new_solarsystem_id)) return;
+
             enqueueJump({ from: old_solarsystem_id, to: new_solarsystem_id, byMain: true, name: null });
         },
     );
@@ -265,13 +268,17 @@ export function useTracking() {
     const tracked_alt_locations = computed(() => {
         const tracked = trackedIds(page.props.map?.slug);
         const slug = page.props.map?.slug ?? null;
-        const locations = new Map<number, { solarsystem_id: number | null; name: string }>();
+        const locations = new Map<number, { solarsystem_id: number | null; name: string; woke: boolean }>();
         // A full tab maps its one main only.
         if (soloTab.value) return locations;
         for (const mapped of page.props.map_characters ?? []) {
             if (!tracked.has(mapped.id) || mapped.id === character.value?.id) continue;
             if (!mapsAltHere(slug, mapped.id)) continue;
-            locations.set(mapped.id, { solarsystem_id: mapped.status?.solarsystem_id ?? null, name: mapped.name });
+            locations.set(mapped.id, {
+                solarsystem_id: mapped.status?.solarsystem_id ?? null,
+                name: mapped.name,
+                woke: wokeUpThere(mapped.status, mapped.status?.solarsystem_id),
+            });
         }
         return locations;
     });
@@ -279,10 +286,40 @@ export function useTracking() {
         if (!map_user_settings.value.is_tracking) return;
         for (const [id, alt] of now) {
             const was = before?.get(id)?.solarsystem_id ?? null;
-            if (!alt.solarsystem_id || !was || alt.solarsystem_id === was) continue;
+            if (!alt.solarsystem_id || !was || alt.solarsystem_id === was || alt.woke) continue;
             enqueueJump({ from: was, to: alt.solarsystem_id, byMain: false, name: alt.name });
         }
     });
+
+    /**
+     * 30 Dec (Tsa self-destructed and the map drew a hole to his home station): the server found out
+     * that your main or a tracked alt died or clone jumped. It took the hole off again; here the
+     * questions about that jump go too, and a message says what happened.
+     */
+    const told = new Set<string>();
+    watch(
+        () => {
+            const tracked = trackedIds(page.props.map?.slug);
+            return (page.props.map_characters ?? []).filter((mapped) => mapped.status?.woke_up && (mapped.id === character.value?.id || tracked.has(mapped.id)));
+        },
+        (pilots) => {
+            for (const pilot of pilots) {
+                const woke = pilot.status!.woke_up!;
+                const key = `${pilot.id}:${woke.at}`;
+                if (told.has(key)) continue;
+                told.add(key);
+                const byMain = pilot.id === character.value?.id;
+                const isIt = (jump: TJump) => jump.to === woke.to_solarsystem_id && jump.from === woke.from_solarsystem_id && (jump.byMain ? byMain : jump.name === pilot.name);
+                for (let index = jump_queue.length - 1; index >= 0; index--) if (isIt(jump_queue[index])) jump_queue.splice(index, 1);
+                if (show_signature_modal.value && current_jump.value && isIt(current_jump.value)) show_signature_modal.value = false;
+                const held = heldWayBack.value;
+                if (held && (held.alt ? held.alt.solarsystemId === woke.to_solarsystem_id : byMain)) clearHeldWayBack();
+                const text = wokeUpText(pilot.name, woke, staticData.value?.solarsystems.find((system) => system.id === woke.to_solarsystem_id)?.name ?? null);
+                toast.info(text.title, { description: text.description, duration: 20_000 });
+            }
+        },
+        { immediate: true },
+    );
 
     // Follow the pilot: select the system the character jumped into, so the
     // signature panel and details follow it.
