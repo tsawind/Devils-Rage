@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support;
 
 use App\Events\Cameras\CameraActivityEvent;
+use App\Events\Cameras\CameraControlEvent;
 use App\Events\Cameras\CamerasChangedEvent;
 use App\Events\MapSolarsystems\IntelChangedEvent;
 use App\Models\CharacterStatus;
@@ -15,6 +16,8 @@ use App\Models\MapSolarsystem;
 use App\Models\Signature;
 use App\Support\Broadcasting\MapBroadcaster;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * What a camera watches, and whether its character is still there to watch it.
@@ -76,6 +79,28 @@ final class CameraWatching
             CamerasChangedEvent::dispatch((int) $mapId);
             IntelChangedEvent::dispatch((int) $mapId);
             self::tellHoles($onMap->filter(fn (MapCamera $camera): bool => $camera->left_at !== null));
+        }
+        self::turnOff($changed->filter(fn (MapCamera $camera): bool => $camera->left_at !== null));
+    }
+
+    /**
+     * 31 Dec (Tsa: "When you know for sure that someone stopped watching a hole (like they moved
+     * systems) turn off the watching on that client"): the client's own 👁 goes off too, with its
+     * cameras and the recording, as with Stop watching. Coming back doesn't turn it on again.
+     *
+     * @param  Collection<int, MapCamera>  $left
+     */
+    private static function turnOff(Collection $left): void
+    {
+        $clients = $left->filter(fn (MapCamera $camera): bool => $camera->user_id !== null && $camera->character_name !== null)
+            ->unique(fn (MapCamera $camera): string => $camera->user_id.':'.$camera->map_id.':'.$camera->character_name);
+        foreach ($clients as $camera) {
+            try {
+                CameraControlEvent::dispatch((int) $camera->user_id, (int) $camera->map_id, (string) $camera->character_name, false, '');
+            } catch (Throwable $exception) {
+                // The watch is off on the map all the same (left_at).
+                Log::warning('Cameras: couldn\'t turn a client\'s watch off', ['exception' => $exception]);
+            }
         }
     }
 
