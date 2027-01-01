@@ -1,6 +1,7 @@
 import { useCameras } from '@/composables/useCameras';
 import { displayAlias } from '@/lib/alias';
 import { signatureToast as toast } from '@/lib/signatureToast';
+import { deleteMapConnection } from '@/map/actions/deleteMapConnection';
 import { updateMapConnection } from '@/map/actions/updateMapConnection';
 import type { MapStore } from '@/map/store/mapStore';
 import type { TMapConnection } from '@/pages/maps';
@@ -87,7 +88,9 @@ export function useHoleSightToasts(store: MapStore): void {
                 continue;
             }
             toast.warning(`🚫 ${who} doesn't see ${hole} any more`, {
-                description: `Left the grid, or a window is over it. ${others.length ? `Still watching: ${others.join(', ')}.` : 'Nobody watches that hole now.'}`,
+                description: `The hole collapsed, they left the grid, or a window is over it. ${others.length ? `Still watching: ${others.join(', ')}.` : 'Nobody watches that hole now.'}`,
+                // 31 Dec: it also looks like this when the hole collapses. Off the map, its watching turns off too.
+                action: connection && others.length === 0 ? { label: 'It collapsed', onClick: () => deleteMapConnection(connection) } : undefined,
                 duration: 20_000,
             });
         }

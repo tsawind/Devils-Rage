@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/composables/useCameras', () => ({ useCameras: vi.fn() }));
 vi.mock('@/lib/signatureToast', () => ({ signatureToast: {} }));
 vi.mock('@/map/actions/updateMapConnection', () => ({ updateMapConnection: vi.fn() }));
+vi.mock('@/map/actions/deleteMapConnection', () => ({ deleteMapConnection: vi.fn() }));
 
 const camera = (id: number, character: string | null, more = {}) => ({ id, name: `cam ${id}`, character, detect: true, blind_since: null, map_connection_id: 5, signature_id: null, ...more });
 const hole = { cameraId: 1, connectionId: 5, signatureId: null };
