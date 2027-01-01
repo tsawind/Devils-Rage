@@ -218,9 +218,9 @@ final class WayInController extends Controller
             $lighters[] = [
                 'character_id' => $character->id,
                 'name' => (string) $character->name,
-                'ship' => $status?->shipType?->name,
-                'ship_type_id' => $status?->shipType?->id,
-                'system' => $this->system((int) $status?->solarsystem_id),
+                'ship' => $status->shipType?->name,
+                'ship_type_id' => $status->shipType?->id,
+                'system' => $this->system((int) $status->solarsystem_id),
                 'gates' => $leg['gates'],
                 'low' => $leg['low'],
                 'keep_safe' => $character->keep_safe,
