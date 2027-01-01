@@ -9,6 +9,9 @@ export type TWayExit = TWaySystem & { map_solarsystem_id: number; alias: string 
 export type TWay = { to: TWaySystem; gates: number; low: number; waypoints: number[]; kills: (TWaySystem & { kills: number })[] };
 export type TJumpWay = TWay & { ly: number; fuel: number | null };
 export type TMeetWay = TWay & { cyno: TWaySystem; cyno_gates: number; first_ly: number; second_ly: number; fuel: number | null };
+/** Another of your pilots in k-space, who could light the cyno. */
+export type TLighter = { character_id: number; name: string; ship: string | null; ship_type_id: number | null; system: TWaySystem; gates: number; low: number; keep_safe: boolean };
+export type TCyno = 'normal' | 'covert' | 'industrial';
 export type TJumpPlan = {
     hull: string;
     cyno: string;
@@ -18,6 +21,7 @@ export type TJumpPlan = {
     fatigue_ends: string | null;
     /** Where the cyno goes: the exit, or the nearest lowsec to a highsec exit. */
     landing: (TWaySystem & { gates: number }) | null;
+    lighters: TLighter[];
     now: { ly: number; fuel: number | null } | null;
     safest: TJumpWay | null;
     fastest: TJumpWay | null;
@@ -94,6 +98,35 @@ export function pillWay(way: TPilotWay | null | undefined): { text: string; titl
         'Click for every way in.',
     ].filter(Boolean);
     return { text: [byGates, byJump].filter(Boolean).join(' · '), title: title.join('\n'), exit: jump?.exit ?? near!.exit, inRange: jump?.gates === 0 };
+}
+
+/** The cynos among a fit's modules. */
+export function cynosIn(modules: readonly { name: string }[]): TCyno[] {
+    const fields = modules.filter((module) => module.name.includes('Cynosural Field Generator'));
+    return [...new Set(fields.map((module) => (module.name.startsWith('Covert') ? 'covert' : module.name.startsWith('Industrial') ? 'industrial' : 'normal')))];
+}
+
+/** Whether a hull can jump to one of these cynos. */
+export function landsOn(hull: string, cynos: readonly TCyno[]): boolean {
+    if (hull === 'Black Ops') return cynos.length > 0;
+    return cynos.includes('normal') || (cynos.includes('industrial') && (hull === 'Jump Freighter' || hull === 'Rorqual'));
+}
+
+export type TCanLight = 'yes' | 'wrong' | 'none' | 'unknown';
+/**
+ * 31 Dec: who can light, as far as SeAT's copy of their fits tells. `modules` null: that pilot's fit
+ * isn't known. Fitted right first, then not known; the ones you keep safe last of all.
+ */
+export function whoCanLight(hull: string, lighters: readonly TLighter[], modulesOf: (lighter: TLighter) => readonly { name: string }[] | null): (TLighter & { can: TCanLight; cynos: TCyno[] })[] {
+    const order: TCanLight[] = ['yes', 'unknown', 'wrong', 'none'];
+    return lighters
+        .map((lighter) => {
+            const modules = modulesOf(lighter);
+            const cynos = cynosIn(modules ?? []);
+            const can: TCanLight = modules === null ? 'unknown' : cynos.length === 0 ? 'none' : landsOn(hull, cynos) ? 'yes' : 'wrong';
+            return { ...lighter, can, cynos };
+        })
+        .sort((a, b) => Number(a.keep_safe) - Number(b.keep_safe) || order.indexOf(a.can) - order.indexOf(b.can) || a.gates - b.gates);
 }
 
 /** Fleet-chat text for one way in. */

@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Http;
 
 use function Pest\Laravel\actingAs;
 use function Pest\Laravel\getJson;
+use function Pest\Laravel\putJson;
 
 /**
  * 30 Dec: "Bring a pilot here". A small galaxy on one line (light years from the exit):
@@ -112,6 +113,40 @@ it('says when the pilot is in range right now', function (): void {
     $plan = getJson(route('maps.way-in.show', ['map' => $map, 'to' => WAY_EXIT, 'character' => $character->id]))->json();
 
     expect($plan['jump']['now'])->toBe(['ly' => 7, 'fuel' => null])->and($plan['jump']['safest'])->toBeNull();
+});
+
+it('lists your other pilots by how far the cyno is, the ones you keep safe last', function (): void {
+    [$map, $user, $character] = wayInScene(898);
+    $put = function (string $name, int $at, bool $online, bool $safe) use ($user): Character {
+        makeSolarsystem($at);
+        $pilot = Character::factory()->create(['user_id' => $user->id, 'name' => $name]);
+        $pilot->forceFill(['keep_safe' => $safe])->save();
+        CharacterStatus::query()->create(['character_id' => $pilot->id, 'solarsystem_id' => $at, 'is_online' => $online]);
+
+        return $pilot;
+    };
+    $put('Mario', WAY_EXIT, true, true);
+    $put('Luigi', WAY_GAP, true, false);
+    $put('Toad', WAY_NEAR, true, false);
+    $put('Asleep', WAY_NEAR, false, false);
+
+    $lighters = getJson(route('maps.way-in.show', ['map' => $map, 'to' => WAY_EXIT, 'character' => $character->id]))->assertOk()->json('jump.lighters');
+
+    expect(array_column($lighters, 'name'))->toBe(['Toad', 'Luigi', 'Mario'])
+        ->and(array_column($lighters, 'gates'))->toBe([1, 2, 0])
+        ->and(array_column($lighters, 'keep_safe'))->toBe([false, false, true]);
+});
+
+it('lets only the owner say a pilot is too valuable to light', function (): void {
+    $user = User::factory()->create();
+    $mine = Character::factory()->create(['user_id' => $user->id]);
+    $theirs = Character::factory()->create();
+    actingAs($user);
+
+    putJson(route('characters.keep-safe.update', $mine), ['keep_safe' => true])->assertOk()->assertJson(['keep_safe' => true]);
+    expect($mine->fresh()?->keep_safe)->toBeTrue();
+    putJson(route('characters.keep-safe.update', $mine), [])->assertJsonValidationErrors('keep_safe');
+    putJson(route('characters.keep-safe.update', $theirs), ['keep_safe' => true])->assertForbidden();
 });
 
 it('keeps capitals out of highsec and says when the hole home is too small', function (): void {

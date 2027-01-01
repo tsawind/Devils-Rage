@@ -31,11 +31,16 @@ final class WayInController extends Controller
     /** Jump Drive Calibration counted when a pilot's skills can't be read. */
     private const int ASSUMED_JDC = 4;
 
+    private const int MAX_LIGHTERS = 12;
+
     /** @var array<int, array{id: int, name: string, security: float, region_id: int, x: float, y: float, z: float}> read once per request */
     private array $systems = [];
 
     /** @var array<int, int>|null */
     private ?array $kills = null;
+
+    /** @var iterable<int, Character> your pilots */
+    private iterable $others = [];
 
     /**
      * Your pilots in k-space, each with its nearest exit by gates and, for those online in a
@@ -96,7 +101,9 @@ final class WayInController extends Controller
         Gate::authorize('view', $map);
 
         $exit = ChainExits::of($map)[$request->integer('to')] ?? null;
-        $character = $this->pilots($user)->firstWhere('id', $request->integer('character'));
+        $pilots = $this->pilots($user);
+        $this->others = $pilots;
+        $character = $pilots->firstWhere('id', $request->integer('character'));
         if ($exit === null || ! $character instanceof Character) {
             return $this->no($exit === null ? 'That system isn’t a k-space exit on this map any more.' : 'That isn’t one of your pilots.');
         }
@@ -143,7 +150,7 @@ final class WayInController extends Controller
             'assumed' => $levels === null,
             'range_ly' => $range,
             'fatigue_ends' => $pilotJumpFatigue->of($character)['ends'] ?? null,
-            'landing' => null, 'now' => null, 'safest' => null, 'fastest' => null, 'meet' => null, 'hops' => null,
+            'landing' => null, 'lighters' => [], 'now' => null, 'safest' => null, 'fastest' => null, 'meet' => null, 'hops' => null,
         ];
 
         // A highsec exit can't take a cyno: hulls that may enter highsec land next to it and gate in.
@@ -152,6 +159,7 @@ final class WayInController extends Controller
             return $base;
         }
         $base['landing'] = [...$this->system($landing['id']), 'gates' => $landing['gates']];
+        $base['lighters'] = $this->lighters($wayIn, $character, $landing['id']);
         $starts = $wayIn->inRange($landing['id'], $range, $hull->highsec);
         $withJump = function (?array $way) use ($starts, $fuel): ?array {
             if ($way === null) {
@@ -189,6 +197,38 @@ final class WayInController extends Controller
         }
 
         return $base;
+    }
+
+    /**
+     * 31 Dec: your other pilots online in k-space, by gates to where the cyno goes. The ones you
+     * keep safe come last.
+     *
+     * @return list<array{character_id: int, name: string, ship: string|null, ship_type_id: int|null, system: array{id: int, name: string, security: float}, gates: int, low: int, keep_safe: bool}>
+     */
+    private function lighters(WayIn $wayIn, Character $jumping, int $landingId): array
+    {
+        $field = $wayIn->toNearest([$landingId => 0], true, false);
+        $lighters = [];
+        foreach ($this->others as $character) {
+            $status = $character->characterStatus;
+            $leg = $character->id === $jumping->id || ! $status?->is_online ? null : $wayIn->leg($field, (int) $status->solarsystem_id);
+            if ($leg === null) {
+                continue;
+            }
+            $lighters[] = [
+                'character_id' => $character->id,
+                'name' => (string) $character->name,
+                'ship' => $status?->shipType?->name,
+                'ship_type_id' => $status?->shipType?->id,
+                'system' => $this->system((int) $status?->solarsystem_id),
+                'gates' => $leg['gates'],
+                'low' => $leg['low'],
+                'keep_safe' => $character->keep_safe,
+            ];
+        }
+        usort($lighters, fn (array $a, array $b): int => [$a['keep_safe'], $a['gates'], $a['name']] <=> [$b['keep_safe'], $b['gates'], $b['name']]);
+
+        return array_slice($lighters, 0, self::MAX_LIGHTERS);
     }
 
     /**
