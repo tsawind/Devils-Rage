@@ -80,7 +80,7 @@ describe('31 Dec: who can light the cyno', () => {
     const industrial = { name: 'Industrial Cynosural Field Generator' };
 
     it('knows the cynos in a fit and which ships land on them', () => {
-        expect(cynosIn([{ name: 'Damage Control II' }, covert, normal, normal])).toEqual(['covert', 'normal']);
+        expect(cynosIn([{ name: 'Damage Control II' }, covert, normal, normal, industrial])).toEqual(['covert', 'normal', 'industrial']);
         expect(landsOn('Black Ops', ['covert'])).toBe(true);
         expect(landsOn('Dreadnought', ['covert'])).toBe(false);
         expect(landsOn('Dreadnought', ['covert', 'normal'])).toBe(true);
