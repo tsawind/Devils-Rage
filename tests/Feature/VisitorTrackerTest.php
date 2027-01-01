@@ -211,3 +211,40 @@ it('forgets that a hole was out of view when the camera moves to another one, or
     $camera->refresh()->update(['map_connection_id' => $other->id]);
     expect($camera->refresh()->blind_since)->toBeNull()->and($camera->pinned_at)->not->toBeNull();
 });
+
+it('remembers for a month who was in the home system', function () {
+    $this->map->update(['home_solarsystem_id' => $this->daisy->solarsystem_id]);
+    $strangers = fn (): array => getJson(route('maps.watch-board', $this->map))->assertOk()->json('strangers');
+    $this->travelTo(now()->startOfDay()->addHours(10));
+    visitorScan($this->daisy, 'P-2', 'Stays');
+    visitorScan($this->delta, 'Elsewhere');
+    expect($strangers())->toBe([]);
+
+    $this->travel(1)->hours();
+    visitorScan($this->daisy, 'Stays');
+    $this->travel(2)->days();
+    visitorScan($this->daisy, 'P-2');
+    $this->travel(13)->hours();
+
+    $seen = collect($strangers())->keyBy('ship');
+    expect($seen->keys()->all())->toBe(['P-2', 'Stays'])
+        ->and($seen['P-2'])->toMatchArray(['type' => 'Prospect', 'type_id' => 33697, 'days' => 2, 'left_scan' => null])
+        ->and($seen['Stays'])->toMatchArray(['days' => 1, 'left_scan' => null]);
+
+    MapVisitor::query()->where('ship_name', 'Stays')->update(['ours' => true]);
+    expect(array_column($strangers(), 'ship'))->toBe(['P-2']);
+    $this->travel(31)->days();
+    expect($strangers())->toBe([]);
+});
+
+it('says when a stranger at home went off the scan', function () {
+    $this->map->update(['home_solarsystem_id' => $this->daisy->solarsystem_id]);
+    visitorScan($this->daisy, 'P-2');
+    $this->travel(1)->hours();
+    $gone = now();
+    visitorScan($this->daisy);
+    $this->travel(20)->hours();
+
+    $stranger = getJson(route('maps.watch-board', $this->map))->json('strangers.0');
+    expect(Illuminate\Support\Carbon::parse($stranger['left_scan'])->diffInSeconds($gone, true))->toBeLessThan(2);
+});

@@ -1,4 +1,4 @@
-import { countsText, dueWarnings, hasScannedShip, pilotFrom, spokenWarnings, unwatchedDoors, visitorVerdict, type TBoardTimer, type TVisitor } from '@/lib/watchBoard';
+import { countsText, dueWarnings, hasScannedShip, pilotFrom, spokenWarnings, strangerText, unwatchedDoors, visitorVerdict, type TBoardTimer, type TStranger, type TVisitor } from '@/lib/watchBoard';
 import { describe, expect, it } from 'vitest';
 
 const end = Date.parse('2026-12-30T17:30:00Z');
@@ -87,4 +87,12 @@ it('reads a pilot from a name or a zKillboard link', () => {
 it('knows a ship on combat probes from a signature', () => {
     expect(hasScannedShip('CMX-188\tShip\tExpedition Frigate\tProspect\t100.0%\t1.00 AU')).toBe(true);
     expect(hasScannedShip('CMX-188\tShip\t\t\t8.6%\t1.00 AU\nLSD-025\tCosmic Signature\tRelic Site\tRuins\t65.7%\t1 AU')).toBe(false);
+});
+
+describe('strangers at home', () => {
+    const stranger: TStranger = { id: 1, ship: 'P-2', type: 'Helios', type_id: 1, pilot: null, pilot_id: null, seen_at: '2026-12-31T22:41:00Z', first_at: '2026-12-31T20:00:00Z', days: 1, left_scan: null };
+    it('says when they were last there, and whether a scan missed them', () => {
+        expect(strangerText(stranger)).toBe('Last on scan 31 Dec 22:41. No D-scan in the 12 hours after.');
+        expect(strangerText({ ...stranger, days: 3, first_at: '2026-12-12T09:00:00Z', left_scan: '2027-01-01T01:05:00Z' })).toBe('Last on scan 31 Dec 22:41. Off it by 1 Jan 01:05. On 3 days since 12 Dec.');
+    });
 });
