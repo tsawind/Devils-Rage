@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\Permission;
 use App\Events\Cameras\CameraActivityEvent;
+use App\Events\Cameras\CameraControlEvent;
 use App\Models\Character;
 use App\Models\CharacterStatus;
 use App\Models\Map;
@@ -79,6 +80,34 @@ it('turns a watch off when its character leaves the system, and on again when th
     expect($hole->refresh()->left_at)->toBeNull()
         ->and($hole->pinned_at)->not->toBeNull()
         ->and($this->pipe->refresh()->mass_watched_by_name)->toBe('LuigiSquirrel');
+});
+
+it('turns the watching off on the client that left, and only on that one', function () {
+    watchFrom($this->map, $this->luigi, $this->pipe);
+    watchFrom($this->map, $this->luigi, $this->pipe, 'Luigi-Overview');
+    watchFrom($this->map, $this->marsella, $this->pipe);
+    Event::fake([CameraControlEvent::class]);
+
+    // Through the hole itself: its other end is another system too.
+    goesTo($this->luigi, $this->alpha->solarsystem_id);
+
+    Event::assertDispatchedTimes(CameraControlEvent::class, 1);
+    Event::assertDispatched(CameraControlEvent::class, fn (CameraControlEvent $event): bool => $event->client === 'LuigiSquirrel' && $event->on === false && $event->pin === '' && $event->user_id === $this->user->id && $event->map_id === $this->map->id);
+
+    // Back again, and on: nothing more is asked of it.
+    goesTo($this->luigi, $this->daisy->solarsystem_id);
+    Event::assertDispatchedTimes(CameraControlEvent::class, 1);
+});
+
+it('asks nothing of a client that stayed, or that watches nothing', function () {
+    watchFrom($this->map, $this->luigi, $this->pipe);
+    postJson(route('maps.cameras.store', $this->map), ['name' => 'Screen', 'kind' => 'screen', 'character_id' => $this->marsella->id])->assertCreated();
+    Event::fake([CameraControlEvent::class]);
+
+    CharacterStatus::query()->where('character_id', $this->luigi->id)->firstOrFail()->update(['ship_name' => 'Renamed']);
+    goesTo($this->marsella, $this->alpha->solarsystem_id);
+
+    Event::assertNotDispatched(CameraControlEvent::class);
 });
 
 it('takes nothing from a watch whose character is elsewhere', function () {

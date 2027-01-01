@@ -78,10 +78,10 @@ export function useHoleSightToasts(store: MapStore): void {
             const camera = cameras.value.find((candidate) => candidate.id === item.cameraId);
             const who = camera?.character ?? item.cameraName;
             const others = stillWatching(cameras.value, item, camera?.character ?? null);
-            // 31 Dec: gone to another system: that watch is off until they're back.
+            // 31 Dec: gone to another system: that watch is turned off on their client.
             if (item.kind === 'left') {
                 toast.warning(`🚶 ${who} left: ${hole} ${others.length ? 'is still watched' : "isn't watched now"}`, {
-                    description: others.length ? `By ${others.join(', ')}.` : `${who}'s watches are off until they're back.`,
+                    description: others.length ? `By ${others.join(', ')}. Watching is turned off on ${who}'s client.` : `Watching is turned off on ${who}'s client.`,
                     duration: others.length ? 8_000 : 20_000,
                 });
                 continue;
