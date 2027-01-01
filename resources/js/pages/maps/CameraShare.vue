@@ -14,6 +14,7 @@ import { QUALITY, type TQuality, type TRelayPass } from '@/lib/cameras/rtc';
 import { appCaptures, appClientFeed, appClip, appEveWindows, appStill, appWatch, appWatches, watchEntry, type TAppFeed, type TAppWindow, type TFeedStatus, type TWatchList } from '@/lib/cameras/appCapture';
 import { boxesOf, readBoxes } from '@/lib/cameras/clientBoxes';
 import { BACK_MS, ClientPresence } from '@/lib/cameras/presence';
+import { isYourOwnWindow } from '@/lib/cameras/ownClicks';
 import { serverPin, type TServerPin } from '@/lib/cameras/serverPin';
 import { clientOfWindowLabel, DEFAULT_STRICTNESS, defaultSetup } from '@/lib/cameras/setups';
 import { appActive, appClients, appClosesCameraWindow, appAudioErrors, appHasClientAudio, appWindows, closeAppCameraWindow, appLevels, learnFromClient, listenToClients, onAppHeard, onAppLearned, playingClient, refreshAppClients } from '@/lib/cameras/appAudio';
@@ -844,10 +845,7 @@ async function report(key: string, hit: THit): Promise<void> {
         quietSkipped.value = { ...quietSkipped.value, [key]: (quietSkipped.value[key] ?? 0) + 1 };
         return;
     }
-    // 30 Nov (Tsa: closing the Locations window, or a scan result going away, set off "Activation
-    // · while playing"): a picture-only hit on the client you're clicking or typing in right now
-    // is your own window changing, not a jump. Heard by sound too, it still counts.
-    if (hit.kind !== 'shrunk' && hit.playing && hit.heardBy === 'picture' && appActive.value.character === box.client && appActive.value.idleMs < 4000) {
+    if (isYourOwnWindow(hit, isNative(box.client), appActive.value, box.client)) {
         quietSkipped.value = { ...quietSkipped.value, [key]: (quietSkipped.value[key] ?? 0) + 1 };
         return;
     }
