@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Builders\EsiTokenBuilder;
+use App\Support\EveLoginOutage;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder;
 use Illuminate\Database\Eloquent\Collection;
@@ -67,5 +68,10 @@ final class EsiToken extends Model implements \NicolasKion\Esi\Interfaces\EsiTok
     public function getAccessToken(): string
     {
         return $this->access_token;
+    }
+
+    protected static function booted(): void
+    {
+        self::deleting(fn (EsiToken $token): ?bool => EveLoginOutage::keeps($token) ? false : null);
     }
 }

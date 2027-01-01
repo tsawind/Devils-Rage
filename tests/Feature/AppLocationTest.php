@@ -8,15 +8,21 @@ use App\Jobs\Characters\UpdateCharacterLocation;
 use App\Models\Category;
 use App\Models\Character;
 use App\Models\CharacterStatus;
+use App\Models\EsiScope as EsiScopeModel;
+use App\Models\EsiToken;
 use App\Models\Group;
 use App\Models\Map;
 use App\Models\MapUserSetting;
 use App\Models\Type;
 use App\Models\User;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
+use NicolasKion\Esi\Connector;
 use NicolasKion\Esi\DTO\EsiResult;
 use NicolasKion\Esi\DTO\Location;
 use NicolasKion\Esi\DTO\Ship;
+use NicolasKion\Esi\Enums\EsiScope;
 use NicolasKion\Esi\Esi;
 
 use function Pest\Laravel\actingAs;
@@ -146,3 +152,36 @@ it('lets ESI correct the system once the app report is old', function () {
 
     expect($status->refresh()->solarsystem_id)->toBe(31000401);
 });
+
+it('says when the mapper has no EVE login to show that pilot with', function () {
+    ['user' => $user, 'character' => $character] = appLocationSetup();
+    makeSolarsystem(31000402);
+    actingAs($user);
+    $report = fn () => postJson(route('app.location.store'), ['character_id' => $character->id, 'solarsystem' => 'Test System 31000402'])->assertSuccessful();
+
+    $report()->assertJson(['moved' => true, 'login' => false]);
+
+    $token = EsiToken::query()->create(['character_id' => $character->id, 'character_owner_hash' => 'hash', 'access_token' => 'access', 'refresh_token' => 'refresh', 'expires_at' => now()->addMinutes(20)]);
+    foreach ([EsiScope::ReadLocations, EsiScope::ReadShip] as $scope) {
+        $token->esiScopes()->attach(EsiScopeModel::query()->firstOrCreate(['name' => $scope->value])->id);
+    }
+    $report()->assertJson(['login' => false]);
+    $token->esiScopes()->attach(EsiScopeModel::query()->firstOrCreate(['name' => EsiScope::ReadOnlineStatus->value])->id);
+    $report()->assertJson(['login' => true]);
+});
+
+it('keeps a login that EVE only could not renew just now, and drops one it refuses', function (int $status, bool $stays) {
+    ['character' => $character] = appLocationSetup();
+    EsiToken::query()->create(['character_id' => $character->id, 'character_owner_hash' => 'hash', 'access_token' => 'access', 'refresh_token' => 'refresh-'.$status, 'expires_at' => now()->subMinutes(20)]);
+    Sleep::fake();
+    Http::fake(['login.eveonline.com/*' => Http::response(['error' => 'x'], $status)]);
+
+    // The package renews a login that ran out before it asks anything.
+    new Connector($character->refresh()->esiTokens()->first());
+
+    expect(EsiToken::query()->where('character_id', $character->id)->exists())->toBe($stays);
+})->with([
+    'server trouble' => [503, true],
+    'too many requests' => [429, true],
+    'revoked' => [400, false],
+]);

@@ -20,6 +20,10 @@ final class AppLocationController extends Controller
         $character = Character::query()->findOrFail((int) $request->validated('character_id'));
         $solarsystem = Solarsystem::query()->where('name', (string) $request->validated('solarsystem'))->firstOrFail();
 
-        return response()->json(['moved' => $action->handle($character, $solarsystem)]);
+        return response()->json([
+            'moved' => $action->handle($character, $solarsystem),
+            // 1 Jan: without an EVE login its jumps count, but the map can't show the pilot.
+            'login' => Character::query()->whereKey($character->id)->hasTokenWithTrackingScopes()->exists(),
+        ]);
     }
 }

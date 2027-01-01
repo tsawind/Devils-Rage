@@ -9,10 +9,12 @@ use App\Models\ServerStatus;
 use App\Policies\PersonalAccessTokenPolicy;
 use App\Services\EsiNameResolver;
 use App\Services\NameResolver;
+use App\Support\EveLoginOutage;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Auth\GenericUser;
+use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -69,6 +71,9 @@ final class AppServiceProvider extends ServiceProvider
             $event->extendSocialite('eveonline', Provider::class);
             $event->extendSocialite('discord', DiscordProvider::class);
         });
+
+        // 1 Jan: an EVE login outage must not log pilots out of the mapper.
+        Event::listen(ResponseReceived::class, fn (ResponseReceived $event) => EveLoginOutage::heard($event));
 
         Gate::policy(PersonalAccessToken::class, PersonalAccessTokenPolicy::class);
 
