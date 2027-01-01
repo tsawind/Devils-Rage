@@ -33,6 +33,11 @@ final class VisitorTracker
 
     private const int KEEP_SIGHTINGS = 60;
 
+    /** How far back the strangers seen at home go. */
+    public const int HOME_DAYS = 30;
+
+    private const int HOME_SHOWN = 40;
+
     /** Two cameras on one hole see the same jump this close together. */
     private const int SAME_JUMP_SECONDS = 10;
 
@@ -290,6 +295,57 @@ final class VisitorTracker
                 'sightings' => array_map(fn (array $sighting): array => [...$sighting, 'system' => self::nameOf($systems->get($sighting['system']))], array_reverse(array_slice($visitor->sightings, -12))),
             ];
         })->values()->all();
+    }
+
+    /**
+     * 31 Dec: everyone who was in the home system in the last month and isn't on the board any
+     * more, latest first: someone who logged off in there comes back in the same ship. `left_scan`:
+     * the first scan they weren't on; null when nobody scanned in the hours after.
+     *
+     * @return list<array{id: int, ship: string, type: string, type_id: int, pilot: string|null, pilot_id: int|null, seen_at: string, first_at: string, days: int, left_scan: string|null}>
+     */
+    public static function atHome(Map $map): array
+    {
+        if ($map->home_solarsystem_id === null) {
+            return [];
+        }
+        $home = (int) $map->home_solarsystem_id;
+        $after = now()->subDays(self::HOME_DAYS);
+        $strangers = [];
+        $visitors = MapVisitor::query()
+            ->where('map_id', $map->id)
+            ->where('ours', false)
+            ->whereBetween('last_seen_at', [$after, now()->subHours(self::SHOW_HOURS)])
+            ->latest('last_seen_at')
+            ->limit(400)
+            ->get();
+        foreach ($visitors as $visitor) {
+            $here = array_values(array_filter($visitor->sightings, fn (array $sighting): bool => $sighting['system'] === $home && $after->lt($sighting['at'])));
+            $seen = array_values(array_filter($here, fn (array $sighting): bool => $sighting['seen']));
+            if ($seen === []) {
+                continue;
+            }
+            $last = $seen[count($seen) - 1]['at'];
+            $gone = array_find($here, fn (array $sighting): bool => ! $sighting['seen'] && $sighting['at'] > $last);
+            $strangers[] = [
+                'id' => $visitor->id,
+                'ship' => $visitor->ship_name,
+                'type' => $visitor->ship_type,
+                'type_id' => 0,
+                'pilot' => $visitor->pilot_name,
+                'pilot_id' => $visitor->pilot_id,
+                'seen_at' => $last,
+                'first_at' => $seen[0]['at'],
+                'days' => count(array_unique(array_map(fn (array $sighting): string => mb_substr($sighting['at'], 0, 10), $seen))),
+                'left_scan' => $gone['at'] ?? null,
+            ];
+            if (count($strangers) === self::HOME_SHOWN) {
+                break;
+            }
+        }
+        $typeIds = Type::query()->whereIn('name', array_unique(array_column($strangers, 'type')))->pluck('id', 'name');
+
+        return array_map(fn (array $stranger): array => [...$stranger, 'type_id' => (int) $typeIds->get($stranger['type'], 0)], $strangers);
     }
 
     /**

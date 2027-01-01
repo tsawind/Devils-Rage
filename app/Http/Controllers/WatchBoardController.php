@@ -86,6 +86,7 @@ final class WatchBoardController extends Controller
             ])->values()->all(),
             'doors' => $this->doors($map, $pressing),
             'visitors' => VisitorTracker::board($map),
+            'strangers' => VisitorTracker::atHome($map),
         ]);
     }
 

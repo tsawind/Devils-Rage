@@ -6,6 +6,7 @@ import { useWatchBoard } from '@/composables/useWatchBoard';
 import { displayAlias } from '@/lib/alias';
 import { eveTimerText, timerLeft } from '@/lib/structureTimer';
 import { unwatchedDoors } from '@/lib/watchBoard';
+import StrangersAtHome from '@/components/map/StrangersAtHome.vue';
 import VisitorRow from '@/components/map/VisitorRow.vue';
 import { Timer, UserSearch } from 'lucide-vue-next';
 import { computed } from 'vue';
@@ -18,6 +19,7 @@ const { board, now, refused } = useWatchBoard();
 const { cameras } = useCameras();
 
 const visitors = computed(() => board.value?.visitors ?? []);
+const strangers = computed(() => board.value?.strangers ?? []);
 const timers = computed(() => board.value?.timers ?? []);
 const next = computed(() => timers.value.find((timer) => Date.parse(timer.timer_at) > now.value) ?? null);
 const soon = computed(() => next.value !== null && Date.parse(next.value.timer_at) - now.value < 60 * 60_000);
@@ -102,6 +104,7 @@ const scans = computed(() => [...(board.value?.scans ?? [])].sort((a, b) => Date
                     <ScanSummary :scan="scan" />
                 </div>
             </section>
+            <StrangersAtHome v-if="strangers.length" :strangers="strangers" />
         </PopoverContent>
     </Popover>
 </template>

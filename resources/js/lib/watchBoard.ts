@@ -42,7 +42,22 @@ export type TVisitor = {
     open: { name: string; watched_since: string | null }[];
     sightings: { at: string; seen: boolean; system: string | null; by: string | null }[];
 };
-export type TWatchBoard = { now: string; timers: TBoardTimer[]; scans: TBoardScan[]; doors: TBoardDoor[]; visitors?: TVisitor[] };
+/** 31 Dec: a ship that was in the home system in the last month. */
+export type TStranger = {
+    id: number;
+    ship: string;
+    type: string;
+    type_id: number;
+    pilot: string | null;
+    pilot_id: number | null;
+    seen_at: string;
+    first_at: string;
+    /** On how many different days. */
+    days: number;
+    /** The first scan they weren't on any more; null: nobody scanned within 12 hours. */
+    left_scan: string | null;
+};
+export type TWatchBoard = { now: string; timers: TBoardTimer[]; scans: TBoardScan[]; doors: TBoardDoor[]; visitors?: TVisitor[]; strangers?: TStranger[] };
 
 /** Minutes before a timer ends that everyone on the map hears about it (0 = it ended). */
 export const WARN_AT = [60, 15, 5, 0] as const;
@@ -94,6 +109,21 @@ export function unwatchedDoors(doors: readonly TBoardDoor[], cameras: readonly {
 /** "22:41", EVE time. */
 export function eveClock(iso: string): string {
     return new Date(iso).toISOString().slice(11, 16);
+}
+
+/** "30 Dec 22:41", EVE time. */
+export function eveDayClock(iso: string): string {
+    const at = new Date(iso);
+    return `${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })} ${eveClock(iso)}`;
+}
+
+/**
+ * 31 Dec: a stranger at home, in words. Off the scan isn't gone: cloaked, out of range and logged
+ * off look the same.
+ */
+export function strangerText(stranger: TStranger): string {
+    const often = stranger.days > 1 ? ` On ${stranger.days} days since ${eveDayClock(stranger.first_at).split(' ').slice(0, 2).join(' ')}.` : '';
+    return `Last on scan ${eveDayClock(stranger.seen_at)}. ${stranger.left_scan ? `Off it by ${eveDayClock(stranger.left_scan)}.` : 'No D-scan in the 12 hours after.'}${often}`;
 }
 
 /**
