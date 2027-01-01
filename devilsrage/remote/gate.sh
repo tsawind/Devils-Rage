@@ -819,6 +819,29 @@ for name in ("APP_KEY", "HOST", "PORT", "SCHEME"):
         # Only fetches the newest scripts (this file included): no build, nothing restarts.
         cd "$REPO" && git pull --ff-only && git log --oneline -1
         ;;
+    tracking-check)
+        # 1 Jan: why a member's pilots aren't on the map. No names, systems or ships (public log): accounts
+        # are letters in a random order; the one asked about is found by a hash of a pilot's name.
+        cd "$STACK"
+        "${C[@]}" exec -T app php artisan tinker --execute="
+            \$scopes = [NicolasKion\Esi\Enums\EsiScope::ReadOnlineStatus, NicolasKion\Esi\Enums\EsiScope::ReadShip, NicolasKion\Esi\Enums\EsiScope::ReadLocations];
+            \$ago = fn (\$at) => \$at === null ? 'never' : (int) Illuminate\Support\Carbon::parse(\$at)->diffInMinutes(now(), true).' min ago';
+            \$asked = '2b4ae08539';
+            \$letter = 'A';
+            foreach (App\Models\User::query()->whereHas('mapUserSettings', fn (\$q) => \$q->where('tracking_allowed', true))->get()->shuffle() as \$user) {
+                \$pilots = App\Models\Character::query()->where('user_id', \$user->id)->with(['characterStatus', 'esiTokens.esiScopes'])->get();
+                \$mark = \$pilots->contains(fn (\$c) => str_starts_with(sha1(\$c->name), \$asked)) ? ' <== asked about' : '';
+                \$can = App\Models\Character::query()->where('user_id', \$user->id)->hasTokenWithTrackingScopes()->pluck('id');
+                echo 'Account ', \$letter++, ': ', \$pilots->count(), ' pilots, active ', \$ago(\$user->last_active_at), ', tracking on for ', \$user->mapUserSettings->where('tracking_allowed', true)->where('is_tracking', true)->count(), ' map(s)', \$mark, PHP_EOL;
+                echo '   login with location + ship + online: ', \$can->count(), ', any login: ', \$pilots->filter(fn (\$c) => \$c->esiTokens->isNotEmpty())->count(), ', on the map now: ', \$pilots->filter(fn (\$c) => \$c->characterStatus?->is_online && \$can->contains(\$c->id))->count(), PHP_EOL;
+                if (\$mark === '') { continue; }
+                foreach (\$pilots->values() as \$i => \$c) {
+                    \$st = \$c->characterStatus; \$tk = \$c->esiTokens->sortByDesc('expires_at')->first();
+                    echo '   pilot ', \$i + 1, ': login ', \$tk === null ? 'NONE' : (\$can->contains(\$c->id) ? 'ok' : 'without the needed permissions'), \$tk === null ? '' : (\$tk->expires_at?->isPast() ? ', ran out '.\$ago(\$tk->expires_at) : ', fresh'), ' | online: ', \$st === null ? 'no status row' : (\$st->is_online ? 'yes' : 'no'), ', asked ', \$ago(\$st?->online_last_checked_at), ', last online ', \$ago(\$st?->last_online_at), ' | app saw a jump ', \$ago(\$st?->app_location_at), PHP_EOL;
+                }
+            }
+        " 2>&1 | cut -c1-260
+        ;;
     mapper-timing)
         # Patch 54: how long ESI location rounds take, when jumps were noticed (ESI or the app's
         # chat logs), and the queue's backlog. Character ids and seconds only.
@@ -873,7 +896,7 @@ for name in ("APP_KEY", "HOST", "PORT", "SCHEME"):
         ;;
     *)
         echo "!! Unknown action: $ACTION"
-        echo "   Allowed: mapper-build-info, mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, mapper-sde, mapper-sde-update"
+        echo "   Allowed: mapper-build-info, mapper-shrink-killmails, seat-asset-routes, disk-detail, status, capacity, deploy-cameras, cameras-check, deploy-mapper, deploy-mapper-offline, deploy-seat, app-admins, restart-mapper, seat-errors, mapper-errors, mapper-timing, tracking-check, seat-trace, mapper-trace, update-gate, seat-sde, seat-srp-check, backup-check, seat-failed-jobs, mapper-migrations, seat-pi-pins, mapper-sde, mapper-sde-update"
         exit 2
         ;;
 esac
