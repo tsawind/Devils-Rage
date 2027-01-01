@@ -111,6 +111,12 @@ export function useShipProfiles(mapSlug: string) {
         }
     }
 
+    /** 31 Dec: read a few pilots' fits once, next to what the Fleet window keeps asking. */
+    async function readOnce(members: { character_id: number; ship_type_id: number }[]): Promise<void> {
+        if (!members.length) return;
+        store((await jsonFetch<{ profiles: TShipProfile[] }>(ShipProfileController.refresh(mapSlug).url, 'POST', { members: members.slice(0, 100) }))?.profiles);
+    }
+
     async function save(profile: {
         character_id: number;
         ship_type_id: number;
@@ -133,5 +139,5 @@ export function useShipProfiles(mapSlug: string) {
         lastAsked = '';
     }
 
-    return { profiles, refresh, save, remove };
+    return { profiles, refresh, readOnce, save, remove };
 }

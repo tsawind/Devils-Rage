@@ -1,4 +1,4 @@
-import { exitName, killsText, pillWay, watchState, wayText, type TPilotWay, type TWayInPlan } from '@/lib/wayIn';
+import { cynosIn, exitName, killsText, landsOn, pillWay, watchState, wayText, whoCanLight, type TLighter, type TPilotWay, type TWayInPlan } from '@/lib/wayIn';
 import { describe, expect, it } from 'vitest';
 
 const system = (id: number, name: string, security = 0.6) => ({ id, name, security });
@@ -25,7 +25,7 @@ const plan = (jump: Partial<NonNullable<TPlan['jump']>> | null = {}, over: Parti
     linked: true,
     fits: 'yes',
     gates: { safest: { to: isid, gates: 30, low: 9, waypoints: [], kills: [] }, fastest: null },
-    jump: jump && { hull: 'Black Ops', cyno: 'any cyno', jdc: 4, assumed: false, range_ly: 7.2, fatigue_ends: null, landing: { ...isid, gates: 0 }, now: null, safest, fastest: null, meet: null, hops: null, ...jump },
+    jump: jump && { hull: 'Black Ops', cyno: 'any cyno', jdc: 4, assumed: false, range_ly: 7.2, fatigue_ends: null, landing: { ...isid, gates: 0 }, lighters: [], now: null, safest, fastest: null, meet: null, hops: null, ...jump },
     ...over,
 });
 
@@ -71,5 +71,28 @@ describe('30 Dec: bring a pilot here', () => {
         expect(wayText(plan({ meet }), 'meet', meet)).toBe('Tsawind to A000-421-3 Isid: 3 gates to Anyed (all highsec), jump to Yehaba (7.03 ly), then to Isid (3.15 ly)');
         const hops = { stops: [{ ...system(5, 'Van', 0.3), ly: 7.12 }, { ...isid, ly: 5.3 }], fuel: null };
         expect(wayText(plan({ hops }), 'hops', null)).toBe('Tsawind to A000-421-3 Isid, cynos in: Van (7.12 ly) → Isid (5.30 ly)');
+    });
+});
+
+describe('31 Dec: who can light the cyno', () => {
+    const covert = { name: 'Covert Cynosural Field Generator I' };
+    const normal = { name: 'Cynosural Field Generator I' };
+    const industrial = { name: 'Industrial Cynosural Field Generator' };
+
+    it('knows the cynos in a fit and which ships land on them', () => {
+        expect(cynosIn([{ name: 'Damage Control II' }, covert, normal, normal, industrial])).toEqual(['covert', 'normal', 'industrial']);
+        expect(landsOn('Black Ops', ['covert'])).toBe(true);
+        expect(landsOn('Dreadnought', ['covert'])).toBe(false);
+        expect(landsOn('Dreadnought', ['covert', 'normal'])).toBe(true);
+        expect(landsOn('Carrier', ['industrial'])).toBe(false);
+        expect(landsOn('Jump Freighter', ['industrial'])).toBe(true);
+        expect(landsOn('Black Ops', [])).toBe(false);
+    });
+
+    it('puts a fitted cyno first, an unknown fit next, and a pilot you keep safe last', () => {
+        const lighter = (character_id: number, name: string, gates: number, keep_safe = false): TLighter => ({ character_id, name, ship: 'Pacifier', ship_type_id: 1, system: system(3, 'Isid', 0.3), gates, low: 0, keep_safe });
+        const fits: Record<number, { name: string }[] | null> = { 1: [covert], 2: [], 3: null, 4: [covert], 5: [normal] };
+        const list = whoCanLight('Dreadnought', [lighter(1, 'Covert', 0), lighter(2, 'None', 0), lighter(3, 'Unknown', 0), lighter(4, 'Mario', 0, true), lighter(5, 'Normal', 4)], (one) => fits[one.character_id]);
+        expect(list.map((one) => `${one.name} ${one.can}`)).toEqual(['Normal yes', 'Unknown unknown', 'Covert wrong', 'None none', 'Mario wrong']);
     });
 });

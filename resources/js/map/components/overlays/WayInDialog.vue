@@ -2,13 +2,14 @@
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useMapCharacters } from '@/composables/useMapCharacters';
+import CharacterKeepSafeController from '@/actions/App/Http/Controllers/CharacterKeepSafeController';
+import { profileFor, useShipProfiles } from '@/composables/useShipProfiles';
 import { loadWay, useWayIn, wayInTarget } from '@/composables/useWayIn';
 import { useShowMap } from '@/composables/useShowMap';
-import useUser from '@/composables/useUser';
 import { useWaypoint } from '@/composables/useWaypoint';
 import { focusedClipboard } from '@/lib/popOut';
-import { exitName, fuelText, gatesWord, killsText, lowText, ly, wayText, type TWay, type TWayInPlan } from '@/lib/wayIn';
+import { jsonFetch } from '@/lib/jsonFetch';
+import { exitName, fuelText, gatesWord, killsText, lowText, ly, wayText, whoCanLight, type TCanLight, type TWay, type TWayInPlan } from '@/lib/wayIn';
 import { computed, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 
@@ -20,8 +21,6 @@ type TPlan = Extract<TWayInPlan, { ok: true }>;
 type TRow = { key: string; kind: 'gates' | 'jump' | 'meet'; title: string; how: string; then: string | null; way: TWay; fuel: number | null };
 
 const page = useShowMap();
-const user = useUser();
-const characters = useMapCharacters();
 const { ways, waiting, wait, stopWaiting } = useWayIn();
 const { setRouteWaypoints, onlineCharacters } = useWaypoint();
 
@@ -118,11 +117,38 @@ const hops = computed(() => {
     return found && found.stops.length > 1 ? found : null;
 });
 
-/** Your own pilots sitting in the exit system: one of them can light. */
-const there = computed(() => {
-    const mine = new Set((user.value?.characters ?? []).map((character) => character.id));
-    return characters.value.filter((character) => mine.has(character.id) && character.status?.solarsystem_id === good.value?.exit.id && character.id !== good.value?.pilot.id);
+// 31 Dec: who can light it, from the fits SeAT has (only that exact ship's own).
+const fits = useShipProfiles(page.props.map?.slug ?? '');
+const keptSafe = ref(new Map<number, boolean>());
+watch(
+    () => (jump.value?.lighters ?? []).map((lighter) => `${lighter.character_id}:${lighter.ship_type_id ?? 0}`).join(','),
+    () => {
+        const members = (jump.value?.lighters ?? []).flatMap((lighter) => (lighter.ship_type_id === null ? [] : [{ character_id: lighter.character_id, ship_type_id: lighter.ship_type_id }]));
+        void fits.readOnce(members);
+    },
+);
+const lighters = computed(() => {
+    const drive = jump.value;
+    if (!drive) return [];
+    const list = drive.lighters.map((lighter) => ({ ...lighter, keep_safe: keptSafe.value.get(lighter.character_id) ?? lighter.keep_safe }));
+    return whoCanLight(drive.hull, list, (lighter) => {
+        const profile = lighter.ship_type_id === null ? null : profileFor(lighter.character_id, lighter.ship_type_id);
+        return profile?.source === 'seat' ? profile.modules : null;
+    });
 });
+const CAN: Record<TCanLight, { text: string; tone: string }> = {
+    yes: { text: 'cyno fitted', tone: 'text-emerald-400' },
+    unknown: { text: 'fit not known: check', tone: 'text-amber-400' },
+    wrong: { text: 'a cyno this ship can’t land on', tone: 'text-amber-400' },
+    none: { text: 'no cyno fitted', tone: 'text-muted-foreground' },
+};
+async function keepSafe(id: number, on: boolean): Promise<void> {
+    keptSafe.value = new Map(keptSafe.value).set(id, on);
+    const answer = await jsonFetch<{ keep_safe: boolean }>(CharacterKeepSafeController.update(id).url, 'PUT', { keep_safe: on });
+    if (answer) return;
+    keptSafe.value = new Map(keptSafe.value).set(id, !on);
+    toast.error('That wasn’t saved. Try again.');
+}
 
 const canSetDesto = computed(() => onlineCharacters.value.some((character) => character.id === good.value?.pilot.id));
 const isWaiting = computed(() => waiting.value !== null && waiting.value.characterId === good.value?.pilot.id && waiting.value.exitId === good.value?.exit.id);
@@ -220,9 +246,22 @@ const fatigue = computed(() => (jump.value?.fatigue_ends ? fatigueLeft(jump.valu
                 <div v-if="jump" class="grid gap-0.5 text-xs text-muted-foreground">
                     <span>{{ jump.hull }}, Jump Drive Calibration {{ jump.jdc }}{{ jump.assumed ? ' (guessed: skills not shared with the mapper)' : '' }}: {{ ly(jump.range_ly) }}. Lands on {{ jump.cyno }}.</span>
                     <span v-if="fatigue" class="text-amber-400">Jump fatigue: {{ fatigue }} left.</span>
-                    <span v-if="landing">
-                        {{ there.length ? `Your pilots in ${good.exit.name}: ${there.map((character) => `${character.name}${character.status?.ship_type ? ` (${character.status.ship_type.name})` : ''}`).join(', ')}. Check who has a cyno fitted.` : `None of your pilots is in ${good.exit.name} to light the cyno.` }}
-                    </span>
+                </div>
+
+                <div v-if="landing" class="grid gap-1 rounded-md border p-3 text-sm">
+                    <div class="font-semibold">Who can light in {{ landing.name }}</div>
+                    <p v-if="!lighters.length" class="text-muted-foreground">None of your other pilots is online in k-space.</p>
+                    <div v-for="lighter in lighters" :key="lighter.character_id" class="flex items-center gap-2" :class="{ 'opacity-60': lighter.keep_safe }">
+                        <div class="min-w-0 flex-1">
+                            <span class="font-medium">{{ lighter.name }}</span>
+                            <span class="text-muted-foreground"> · {{ lighter.ship ?? 'ship not known' }} · {{ lighter.gates === 0 ? 'already there' : `${gatesWord(lighter.gates)} away in ${lighter.system.name}` }}</span>
+                            <span v-if="lighter.keep_safe" class="text-red-400"> · too valuable to light</span>
+                            <span v-else :class="CAN[lighter.can].tone"> · {{ CAN[lighter.can].text }}{{ lighter.cynos.length ? ` (${lighter.cynos.join(', ')})` : '' }}</span>
+                        </div>
+                        <Button size="sm" variant="ghost" :title="lighter.keep_safe ? 'May light a cyno again' : 'Never suggest this pilot for a cyno'" @click="keepSafe(lighter.character_id, !lighter.keep_safe)">
+                            {{ lighter.keep_safe ? 'May light' : 'Too valuable' }}
+                        </Button>
+                    </div>
                 </div>
 
                 <div v-if="!good.here && !jump?.now && (rows.length || hops)" class="flex justify-end">

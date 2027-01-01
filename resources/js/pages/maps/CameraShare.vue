@@ -14,6 +14,7 @@ import { QUALITY, type TQuality, type TRelayPass } from '@/lib/cameras/rtc';
 import { appCaptures, appClientFeed, appClip, appEveWindows, appStill, appWatch, appWatches, watchEntry, type TAppFeed, type TAppWindow, type TFeedStatus, type TWatchList } from '@/lib/cameras/appCapture';
 import { boxesOf, readBoxes } from '@/lib/cameras/clientBoxes';
 import { BACK_MS, ClientPresence } from '@/lib/cameras/presence';
+import { serverPin, type TServerPin } from '@/lib/cameras/serverPin';
 import { clientOfWindowLabel, DEFAULT_STRICTNESS, defaultSetup } from '@/lib/cameras/setups';
 import { appActive, appClients, appClosesCameraWindow, appAudioErrors, appHasClientAudio, appWindows, closeAppCameraWindow, appLevels, learnFromClient, listenToClients, onAppHeard, onAppLearned, playingClient, refreshAppClients } from '@/lib/cameras/appAudio';
 import { appSignal, inDesktopApp } from '@/lib/desktopApp';
@@ -1236,16 +1237,17 @@ onBeforeUnmount(() => {
 // ---- Patch 62o: the mapper moved a camera ----------------------------------------------------
 // A pipe deleted and its hole mapped again is a new pipe: the mapper moves the camera onto it
 // (it remembers the hole); the box follows, so its next change doesn't send the old pipe.
-type TServerPin = { id: number; map_connection_id: number | null; signature_id: number | null };
 function adoptPin(cameraId: number, camera: TServerPin | undefined): void {
     // A change you just made wins (the mapper hears about it a moment later).
     if (!camera || Date.now() - boxesChangedAt < 5000) return;
     for (const [key, run] of runs.entries()) {
         if (run.id !== cameraId) continue;
         const box = boxes.value.find((item) => item.key === key);
-        if (!box || !(box.pin.startsWith('c:') || box.pin.startsWith('h:'))) continue;
-        const server = camera.map_connection_id !== null ? `c:${camera.map_connection_id}` : camera.signature_id !== null ? `h:${camera.signature_id}` : '';
-        if (server && server !== box.pin) box.pin = server;
+        const pin = box ? serverPin(box.pin, camera) : null;
+        if (!box || pin === null) continue;
+        // 31 Dec: the hole collapsed and left the map: that client has nothing to watch any more.
+        if (pin === 'gone') void controlClient(box.client ?? '', false, '', null);
+        else box.pin = pin;
     }
 }
 

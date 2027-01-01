@@ -19,6 +19,7 @@ use App\Http\Controllers\EveScoutConnectionController;
 use App\Http\Controllers\EveSearchController;
 use App\Http\Controllers\HoleCheckedController;
 use App\Http\Controllers\CharacterColorController;
+use App\Http\Controllers\CharacterKeepSafeController;
 use App\Http\Controllers\GuestNameController;
 use App\Http\Controllers\HomeSystemController;
 use App\Http\Controllers\PopOutController;
@@ -122,6 +123,7 @@ Route::middleware('auth')->group(function () {
     Route::put('guest-name', [GuestNameController::class, 'update'])->name('guest-name.update');
     // Patch 41: a character's colour (tab, map pin, its window, pop-out).
     Route::put('characters/{character}/color', [CharacterColorController::class, 'update'])->name('characters.color.update');
+    Route::put('characters/{character}/keep-safe', [CharacterKeepSafeController::class, 'update'])->name('characters.keep-safe.update');
     Route::post('window-switch', [WindowSwitchController::class, 'store'])->name('window-switch.store');
     // Patch 46: the desktop app's instant location (EVE's Local chat log).
     Route::post('desktop-app/location', [AppLocationController::class, 'store'])->middleware('throttle:240,1')->name('app.location.store');

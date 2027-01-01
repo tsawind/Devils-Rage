@@ -45,6 +45,7 @@ use Staudenmeir\EloquentHasManyDeep\HasRelationships;
  * @property array|null $route
  * @property bool|null $chat_log_to_file Patch 54: EVE's "Log Chat to File", as the desktop app last saw it
  * @property CarbonImmutable|null $chat_log_checked_at
+ * @property bool $keep_safe 31 Dec: too valuable to light a cyno, says its owner
  * @property-read string|CarbonImmutable $created_at
  * @property-read string|CarbonImmutable $updated_at
  * @property-read Race $race
@@ -185,6 +186,7 @@ final class Character extends Model implements \NicolasKion\Esi\Interfaces\Chara
             'birthday' => 'immutable_datetime',
             'chat_log_to_file' => 'boolean',
             'chat_log_checked_at' => 'immutable_datetime',
+            'keep_safe' => 'boolean',
         ];
     }
 }
