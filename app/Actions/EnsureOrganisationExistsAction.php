@@ -8,6 +8,7 @@ use App\Models\Alliance;
 use App\Models\Character;
 use App\Models\Corporation;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use NicolasKion\Esi\Esi;
 use Throwable;
@@ -69,7 +70,8 @@ final readonly class EnsureOrganisationExistsAction
                 ]);
             }
 
-            Corporation::query()->updateOrCreate(
+            // Two workers on the same corporation: the one that loses tries again.
+            DB::transaction(fn () => Corporation::query()->updateOrCreate(
                 ['id' => $corporation_id],
                 [
                     'name' => $corp_data->name,
@@ -90,7 +92,7 @@ final readonly class EnsureOrganisationExistsAction
                     'last_updated' => now(),
                     'unresolvable_at' => null,
                 ]
-            );
+            ), 3);
 
             Cache::memo()->put("corporation_resolved_{$corporation_id}", true);
         } catch (Throwable $e) {

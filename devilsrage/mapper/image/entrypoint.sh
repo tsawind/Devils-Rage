@@ -34,8 +34,20 @@ php artisan migrate --force
 # Improves performance by caching config and routes.
 # -----------------------------------------------------------
 echo "Clearing and caching Laravel configurations..."
-php artisan optimize:clear
+# 1 Jan 2027: each container has its own compiled pages. They share the storage folder, and each
+# one starting cleared the pages from under the others (an error or two at every restart).
+export VIEW_COMPILED_PATH=/app/bootstrap/cache/views
+mkdir -p "$VIEW_COMPILED_PATH"
+if [ "$1" = "frankenphp" ]; then
+	php artisan optimize:clear
+else
+	php artisan config:clear
+	php artisan route:clear
+	php artisan event:clear
+	php artisan view:clear
+fi
 php artisan optimize
+chown -R www-data:www-data /app/bootstrap/cache
 
 # Deploy-time Discord lifecycle hooks run only for the main web app process
 # and only when Discord is configured.
