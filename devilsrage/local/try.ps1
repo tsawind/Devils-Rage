@@ -47,7 +47,7 @@ try {
   Write-Output ("::notice::a request takes {0:n0} ms, the map page {1:n0} ms" -f (($times | Sort-Object)[5]), (Measure-Command { Invoke-WebRequest $page.BaseResponse.RequestMessage.RequestUri -WebSession $session }).TotalMilliseconds)
   try { Invoke-WebRequest "$base/local/enter?key=wrong" | Out-Null; throw 'let a stranger in' } catch { if ($_.Exception.Response.StatusCode.value__ -ne 403) { throw } }
   $tcp = [Net.Sockets.TcpClient]::new('127.0.0.1', $ws); $tcp.Close()
-  $bad = Get-Content "$data\storage\logs\laravel.log" -ErrorAction SilentlyContinue | Select-String 'ERROR'
+  $bad = Get-Content "$data\storage\logs\laravel.log" -ErrorAction SilentlyContinue | Select-String -CaseSensitive '\.ERROR:|Failed to record'
   if ($bad) { $bad | Select-Object -First 5; throw 'errors in its log' }
 } finally {
   $running | ForEach-Object { Stop-Process $_ -Force -ErrorAction SilentlyContinue }

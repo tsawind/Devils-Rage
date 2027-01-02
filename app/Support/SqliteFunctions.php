@@ -15,6 +15,11 @@ final class SqliteFunctions
         if ($event->connection->getDriverName() !== 'sqlite') {
             return;
         }
+        // Asked for its connection before its file exists (the code checker does that): nothing to add to.
+        $database = (string) $event->connection->getDatabaseName();
+        if ($database !== ':memory:' && ! is_file($database)) {
+            return;
+        }
         $pdo = $event->connection->getPdo();
         $functions = [
             'CHAR_LENGTH' => [fn (mixed $text): ?int => $text === null ? null : mb_strlen((string) $text), 1],

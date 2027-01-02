@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * @property int $id
  * @property int $character_id
- * @property int $solarsystem_id
+ * @property int|null $solarsystem_id
  * @property int $station_id
  * @property int $structure_id
  * @property string $ship_name
