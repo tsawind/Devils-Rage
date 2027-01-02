@@ -9,10 +9,13 @@ use App\Models\ServerStatus;
 use App\Policies\PersonalAccessTokenPolicy;
 use App\Services\EsiNameResolver;
 use App\Services\NameResolver;
+use App\Support\Broadcasting\SteadyBroadcaster;
 use App\Support\EveLoginOutage;
 use App\Support\SqliteFunctions;
 use Carbon\CarbonImmutable;
+use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Auth\GenericUser;
@@ -21,6 +24,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -64,6 +68,9 @@ final class AppServiceProvider extends ServiceProvider
         $this->ensureStorageLink();
 
         Event::listen(ConnectionEstablished::class, SqliteFunctions::add(...));
+
+        // 1 Jan: a change is never lost to the live-update server being away.
+        Broadcast::extend('reverb', fn (Application $app, array $config): SteadyBroadcaster => new SteadyBroadcaster($app->make(BroadcastManager::class)->pusher($config)));
 
         if (! app()->environment(['local', 'testing']) && ! config('local.enabled')) {
             URL::forceHttps();
