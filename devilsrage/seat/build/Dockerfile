@@ -89,5 +89,5 @@ RUN php /tmp/patch-own-only-mode.php \
 # image (deploy.sh builds with --pull). These close the confirmed attack path on top of that:
 # session upload progress off, and PHP doesn't announce itself.
 USER root
-RUN printf 'session.upload_progress.enabled = Off\nexpose_php = Off\n' > "$PHP_INI_DIR/conf.d/zz-devilsrage-security.ini"
+RUN printf 'memory_limit = 256M\nsession.upload_progress.enabled = Off\nexpose_php = Off\n' > "$PHP_INI_DIR/conf.d/zz-devilsrage-security.ini"
 USER seat
