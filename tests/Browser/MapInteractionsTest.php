@@ -60,11 +60,29 @@ it('adds a system to the map via the command palette', function () {
 
     visit(route('maps.show', $map))
         ->click('[data-test="bar-search"]')
-        ->type('[data-slot="command-input"]', 'Jita')
+        ->type('[role="dialog"] [data-slot="command-input"]', 'Jita')
         ->click('Jita')
         ->assertSeeIn('.bg-grid', 'Jita');
 
     expect(MapSolarsystem::where('map_id', $map->id)->where('solarsystem_id', JITA)->exists())->toBeTrue();
+});
+
+it('asks on an empty map which system you live in', function () {
+    $map = Map::factory()->create();
+    $this->actAsMapOwner($map);
+    makeSolarsystem(JITA);
+
+    visit(route('maps.show', $map))
+        ->assertSee('Which system do you live in?')
+        ->type('[data-testid="empty-map-start"] [data-slot="command-input"]', 'Jita')
+        ->click('[role="option"]')
+        ->click('Make it my home')
+        ->assertSeeIn('.bg-grid', 'Jita')
+        ->assertDontSee('Which system do you live in?')
+        ->assertNoSmoke();
+
+    expect($map->fresh()->home_solarsystem_id)->toBe(JITA)
+        ->and(MapSolarsystem::where('map_id', $map->id)->pluck('solarsystem_id')->all())->toBe([JITA]);
 });
 
 it('draws a connection between two systems from the connection handle', function () {
