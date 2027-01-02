@@ -574,9 +574,9 @@
     <section class="card" id="sug" hidden>
       <div class="sect"><h2>From the corp's scans</h2><span class="grow"></span>
         <select id="sug-planet" aria-label="Planet"><option value="">Pick a planet…</option></select></div>
-      <p class="muted small" id="sug-note" style="margin: 0 0 6px">The weekly P0 → P2 setup (12 heads, 4 basic, 2 advanced), its extractors on the two hottest spots one setup can reach.</p>
+      <p class="muted small" id="sug-note" style="margin: 0; padding: 10px 16px">The weekly P0 → P2 setup (12 heads, 4 basic, 2 advanced), its extractors on the two hottest spots one setup can reach.</p>
       <div id="sug-list"></div>
-      <span class="toast" id="sug-toast" role="status"></span>
+      <div class="toast" id="sug-toast" role="status" style="padding: 0 16px 10px"></div>
     </section>
 
     @foreach(['mine' => 'My templates', 'corp' => 'Shared by others'] as $list => $heading)
@@ -1023,6 +1023,7 @@
     const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const say = (text, bad) => { toast.textContent = text || ''; toast.style.color = bad ? 'var(--bad)' : 'var(--ok)'; };
     const get = (url) => fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const words = (text) => { const e = node('p', 'muted small', text); e.style.cssText = 'margin: 0; padding: 4px 16px 12px'; return e; };
     let asked = false;
     const load = async () => {
       if (asked) return;
@@ -1041,13 +1042,13 @@
       say('');
       if (!sel.value) return;
       const picked = sel.value;
-      list.append(node('p', 'muted small', 'Looking over the planet…'));
+      list.append(words('Looking over the planet…'));
       const r = await get(base + '/' + picked).catch(() => null);
       const j = r ? await r.json().catch(() => ({})) : {};
       if (sel.value !== picked) return;
       list.replaceChildren();
       if (!r || !r.ok) { say(j.message || 'Could not read the scans, try again.', true); return; }
-      if (!j.options.length) { list.append(node('p', 'muted small', 'None of its scanned raws make a P2 together.')); return; }
+      if (!j.options.length) { list.append(words('None of its scanned raws make a P2 together.')); return; }
       j.options.forEach((o) => {
         const row = node('div', 'tpl'), top = node('div', 'row');
         top.append(node('b', '', o.name), node('span', 'chip muted', Math.round(o.price).toLocaleString() + ' ISK each'));
@@ -1064,7 +1065,7 @@
           node('div', 'muted small', o.km.toLocaleString() + ' km apart · scanned ' + new Date(o.scanned * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })));
         list.append(row);
       });
-      if (!j.placed) list.append(node('p', 'muted small', 'This planet\'s scan isn\'t tied to EVE\'s map yet: the shape is right, its place isn\'t. Shift it onto the spots when you place it.'));
+      if (!j.placed) list.append(words('This planet\'s scan isn\'t tied to EVE\'s map yet: the shape is right, its place isn\'t. Shift it onto the spots when you place it.'));
     });
   })();
   document.getElementById('tpl-file').addEventListener('change', async (e) => {
