@@ -28,6 +28,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property CarbonImmutable|null $online_last_checked_at
  * @property CarbonImmutable|null $location_last_checked_at
  * @property CarbonImmutable|null $app_location_at
+ * @property CarbonImmutable|null $app_seen_at 1 Jan: the desktop app last saw this pilot's client open
  * @property-read CarbonImmutable $created_at
  * @property-read CarbonImmutable $updated_at
  * @property-read Character $character
@@ -94,6 +95,7 @@ final class CharacterStatus extends Model
             'online_last_checked_at' => 'immutable_datetime',
             'location_last_checked_at' => 'immutable_datetime',
             'app_location_at' => 'immutable_datetime',
+            'app_seen_at' => 'immutable_datetime',
         ];
     }
 }

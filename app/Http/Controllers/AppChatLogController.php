@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ReportAppChatLogsRequest;
 use App\Models\Character;
 use App\Models\User;
+use App\Support\AppPresence;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -24,6 +25,9 @@ final class AppChatLogController extends Controller
         /** @var array<int, array{name: string, logging: bool}> $reported */
         $reported = $request->validated('characters');
         $byName = collect($reported)->mapWithKeys(fn (array $row): array => [mb_strtolower($row['name']) => (bool) $row['logging']]);
+
+        // 1 Jan: and so the pilots whose clients are open are on the map, with or without an EVE login.
+        AppPresence::open($user, array_column($reported, 'name'));
 
         $updated = 0;
         Character::query()

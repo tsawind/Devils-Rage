@@ -10,9 +10,11 @@ use App\Policies\PersonalAccessTokenPolicy;
 use App\Services\EsiNameResolver;
 use App\Services\NameResolver;
 use App\Support\EveLoginOutage;
+use App\Support\SqliteFunctions;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Http\RedirectResponse;
@@ -61,7 +63,9 @@ final class AppServiceProvider extends ServiceProvider
 
         $this->ensureStorageLink();
 
-        if (! app()->environment(['local', 'testing'])) {
+        Event::listen(ConnectionEstablished::class, SqliteFunctions::add(...));
+
+        if (! app()->environment(['local', 'testing']) && ! config('local.enabled')) {
             URL::forceHttps();
         }
 

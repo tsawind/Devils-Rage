@@ -33,6 +33,8 @@ final class CharacterStatusResource extends JsonResource
             'ship_name' => $this->ship_name,
             'ship_type' => $this->shipType?->toResource(TypeResource::class),
             'is_online' => $this->is_online,
+            // 1 Jan: on the map because the desktop app sees the client (no ship without an EVE login).
+            'from_app' => $this->app_seen_at !== null,
             // 30 Dec: died or clone jumped moments ago (always docked).
             'woke_up' => $this->station_id || $this->structure_id ? CloneWakeAction::woke($this->character_id) : null,
             'last_online_at' => $this->last_online_at,

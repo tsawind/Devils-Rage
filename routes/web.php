@@ -57,6 +57,7 @@ use App\Http\Controllers\MapRageRollController;
 use App\Http\Controllers\MapRallyPingController;
 use App\Http\Controllers\MapRouteSolarsystemController;
 use App\Http\Controllers\MapRoutingSettingsController;
+use App\Http\Controllers\MapCopyController;
 use App\Http\Controllers\MapScopeController;
 use App\Http\Controllers\MapSearchController;
 use App\Http\Controllers\MapSelectionController;
@@ -139,6 +140,9 @@ Route::middleware('auth')->group(function () {
     Route::post('discord/link', [DiscordAccountController::class, 'confirmLink'])->name('discord.link.confirm');
     Route::delete('discord', [DiscordAccountController::class, 'destroy'])->name('discord.destroy');
 
+    // 1 Jan 2027: the whole map for the mapper on a member's own PC.
+    Route::get('maps/{map}/copy', [MapCopyController::class, 'show'])->middleware('throttle:20,1')->name('maps.copy.show');
+    Route::post('maps/{map}/copy-changes', [MapCopyController::class, 'takeIn'])->middleware('throttle:20,1')->name('maps.copy.take-in');
     Route::get('maps/{map}/ping', [PingController::class, 'show'])->name('maps.ping');
     Route::resource('maps', MapController::class)->except(['show', 'create'])->names([
         'index' => 'home',

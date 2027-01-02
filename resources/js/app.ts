@@ -8,13 +8,18 @@ import { preloadSovereigntyData } from './composables/useSovereigntyData';
 import { preloadStaticData } from './composables/useStaticData';
 import { followFocus } from './lib/calm';
 import { tellAppKnownCharacters } from './lib/desktopApp';
+import { localMapper } from './lib/localMapper';
 import { forgetMapCopy } from './lib/mapCopy';
 import { initServerReconnect } from './lib/serverReconnect';
 import { driverFromUrl, driverHeaders, initDriver, initSolo } from './lib/windowDriver';
 
-configureEcho({
-    broadcaster: 'reverb',
-});
+// 1 Jan 2027: on a pilot's own PC the websocket is on that PC too; the build doesn't know where.
+const local = localMapper();
+configureEcho(
+    local
+        ? { broadcaster: 'reverb', key: local.key, wsHost: '127.0.0.1', wsPort: local.port, wssPort: local.port, forceTLS: false, enabledTransports: ['ws'] }
+        : { broadcaster: 'reverb' },
+);
 
 router.on('finish', () => {
     router.flushAll();

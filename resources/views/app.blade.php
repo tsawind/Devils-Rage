@@ -64,13 +64,20 @@
     <!-- PWA Manifest -->
     <link rel="manifest" href="/build/manifest.webmanifest">
 
-    @production
+    @if (config('local.enabled'))
+        {{-- 1 Jan 2027: the mapper on a pilot's own PC: where its websocket is. --}}
+        <script>
+            window.__DR_LOCAL__ = Object.freeze({ key: @json(config('reverb.apps.apps.0.key')), port: @json(config('local.reverb_port')) });
+        </script>
+    @endif
+
+    @if (app()->isProduction() && ! config('local.enabled'))
         <script>
             if ('serviceWorker' in navigator) {
                 window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
             }
         </script>
-    @endproduction
+    @endif
 
     @vite(['resources/js/app.ts', "resources/js/pages/{$page['component']}.vue", 'resources/css/app.css'])
     <x-inertia::head />

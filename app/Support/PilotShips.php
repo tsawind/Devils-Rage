@@ -75,11 +75,12 @@ final class PilotShips
     {
         foreach (array_chunk($rows, self::ROWS_PER_QUERY) as $chunk) {
             // The system before the time: MySQL sets them left to right, and compares the old time.
+            $new = fn (string $column): string => DB::getDriverName() === 'sqlite' ? "excluded.{$column}" : "values({$column})";
             PilotShip::query()->upsert($chunk, ['character_id', 'ship_type_id'], [
-                'kills' => DB::raw('kills + values(kills)'),
-                'losses' => DB::raw('losses + values(losses)'),
-                'last_solarsystem_id' => DB::raw('if(values(last_at) >= last_at, values(last_solarsystem_id), last_solarsystem_id)'),
-                'last_at' => DB::raw('greatest(last_at, values(last_at))'),
+                'kills' => DB::raw("pilot_ships.kills + {$new('kills')}"),
+                'losses' => DB::raw("pilot_ships.losses + {$new('losses')}"),
+                'last_solarsystem_id' => DB::raw("case when {$new('last_at')} >= pilot_ships.last_at then {$new('last_solarsystem_id')} else pilot_ships.last_solarsystem_id end"),
+                'last_at' => DB::raw("case when {$new('last_at')} >= pilot_ships.last_at then {$new('last_at')} else pilot_ships.last_at end"),
             ]);
         }
     }

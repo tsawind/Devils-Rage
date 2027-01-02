@@ -92,7 +92,8 @@ final class HandleInertiaRequests extends Middleware
      */
     public function getMissingScopes(): JsonResource
     {
-        if (! $this->user instanceof User) {
+        // 1 Jan: nobody logs in to EVE for the mapper on their own PC.
+        if (! $this->user instanceof User || config('local.enabled')) {
             return new JsonResource([]);
         }
 
