@@ -68,6 +68,8 @@ jobs:
           mkdir -p out database/schema
           php artisan local:make-template out/start.sqlite --lean --schema=database/schema/sqlite-schema.sql
           rm -rf storage/app/sde storage/app/private/sde
+          # A link to the builder's own folder.
+          rm -f public/storage
       - name: The pages
         env:
           SKIP_STATIC_DATA_GENERATION: '1'
