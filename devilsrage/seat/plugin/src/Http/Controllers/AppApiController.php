@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Seat\Web\Http\Controllers\Controller;
+use Seat\Web\Models\User;
 
 /**
  * 7 Dec (Tsa: "use the app to access and do the stuff for SeAT so we can have much more
@@ -111,8 +112,11 @@ class AppApiController extends Controller
             ->where(fn ($q) => $q->where('user_id', $me)->orWhere(fn ($s) => $s->where('shared', true)->where('kind', 'setup')))
             ->orderByDesc('id')
             ->limit(200)
-            ->get()
-            ->map(fn (AppFile $f): array => $f->summary($me));
+            ->get();
+        // 1 Jan: whose a shared setup is, by main character.
+        $names = User::query()->whereIn('id', $files->where('user_id', '!=', $me)->pluck('user_id')->unique())->get()
+            ->mapWithKeys(fn (User $u): array => [(int) $u->id => (string) ($u->main_character->name ?? $u->name ?? '')]);
+        $files = $files->map(fn (AppFile $f): array => $f->summary($me) + ['by' => $names[$f->user_id] ?? null]);
 
         return response()->json(['files' => $files, 'chunk' => AppFile::CHUNK]);
     }
