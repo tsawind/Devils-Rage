@@ -65,7 +65,7 @@ jobs:
           php artisan sde:download --no-interaction > /dev/null
           php artisan db:seed --force --no-interaction > /dev/null
           php artisan generate:static-data --no-interaction > /dev/null
-          mkdir -p out
+          mkdir -p out database/schema
           php artisan local:make-template out/start.sqlite --lean --schema=database/schema/sqlite-schema.sql
           rm -rf storage/app/sde storage/app/private/sde
       - name: The pages
