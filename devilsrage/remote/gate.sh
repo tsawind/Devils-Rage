@@ -72,7 +72,7 @@ for name in ("APP_KEY", "HOST", "PORT", "SCHEME"):
             | grep -E '^\[[0-9-]+ [0-9:]+\] [a-z]+\.(ERROR|CRITICAL|EMERGENCY)' \
             | grep -vE '/markets/[0-9]+/history|404 Not Found' \
             | tail -n 12 \
-            | sed -E 's/[A-Za-z0-9_+\/=-]{32,}/[masked]/g; s/(password|secret|token|key)=[^ &"]*/\1=[masked]/gi' \
+            | sed -E 's#(/[A-Za-z0-9_.-]+)+/([A-Za-z0-9_.-]+\.php)#\2#g; s/[A-Za-z0-9_+\/=-]{32,}/[masked]/g; s/(password|secret|token|key)=[^ &"]*/\1=[masked]/gi' \
             | cut -c1-400 || echo "(none)"
         ;;
     seat-trace|mapper-trace)
@@ -89,7 +89,7 @@ for name in ("APP_KEY", "HOST", "PORT", "SCHEME"):
             logs=$("${C[@]}" exec -T app sh -c 'find storage/logs -name "*.log" -mtime -1 -print0 2>/dev/null | xargs -0 -r cat' || true)
             raw=$("${C[@]}" logs --no-color --since 6h app 2>&1 || true)
         fi
-        mask() { sed -E 's/[A-Za-z0-9_+\/=-]{32,}/[masked]/g; s/(password|secret|token|key)=[^ &"]*/\1=[masked]/gi' | cut -c1-300; }
+        mask() { sed -E 's#(/[A-Za-z0-9_.-]+)+/([A-Za-z0-9_.-]+\.php)#\2#g; s/[A-Za-z0-9_+\/=-]{32,}/[masked]/g; s/(password|secret|token|key)=[^ &"]*/\1=[masked]/gi' | cut -c1-300; }
         echo "== Errors since $since UTC (oldest first)"
         printf '%s\n' "$logs" \
             | awk -v since="$since" '/^\[[0-9-]+ [0-9:]+\] / { ts = substr($0, 2, 19); keep = (ts >= since && $0 ~ /\.(ERROR|CRITICAL|EMERGENCY)/ && $0 !~ /\[http [0-9]+|not found on market|RedisException|Connection refused/); if (keep) { print "@@" ts } n = 0 } keep && n < 40 { print; n++ }' \
