@@ -8,6 +8,7 @@ use App\Console\Commands\AppCommand;
 use App\Jobs\Characters\DispatchCharacterStatusEvents;
 use App\Jobs\Characters\UpdateCharacterOnlineStatus;
 use App\Models\CharacterStatus;
+use App\Support\AppPresence;
 use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
 use Throwable;
@@ -39,6 +40,7 @@ final class GetOnlineCharactersCommand extends AppCommand
     public function handle(): void
     {
         $this->markInactiveCharactersAsOffline();
+        AppPresence::expire();
 
         $characters = CharacterStatus::query()
             ->wasRecentlyActive()
@@ -72,6 +74,7 @@ final class GetOnlineCharactersCommand extends AppCommand
         CharacterStatus::query()
             ->isOnline()
             ->wasNotRecentlyActive()
+            ->whereNull('app_seen_at')
             ->update([
                 'is_online' => false,
                 'online_last_checked_at' => now(),

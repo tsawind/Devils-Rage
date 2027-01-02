@@ -143,7 +143,7 @@ it('round-trips alias and occupier through the alias editor', function () {
         ->click('Save');
 
     // The update is persisted via an async PUT; wait briefly for it to land.
-    $this->waitForDatabase($page, fn (): bool => $system->fresh()->alias !== null);
+    $this->waitForDatabase($page, fn (): bool => $system->fresh()->alias === 'HOME');
 
     $system = $system->fresh()->loadMissing('details');
     expect($system->alias)->toBe('HOME')

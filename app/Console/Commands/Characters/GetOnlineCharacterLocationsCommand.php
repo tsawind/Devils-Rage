@@ -50,6 +50,8 @@ final class GetOnlineCharacterLocationsCommand extends AppCommand
 
         CharacterStatus::query()
             ->doesntHaveRequiredScopes()
+            // 1 Jan: the desktop app sees these clients open (AppPresence).
+            ->whereNull('app_seen_at')
             ->update([
                 'is_online' => false,
             ]);

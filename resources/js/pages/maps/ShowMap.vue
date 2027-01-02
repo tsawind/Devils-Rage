@@ -23,6 +23,7 @@ import ThreatAnalysis from '@/components/threat-analysis/ThreatAnalysis.vue';
 import RemoteDialogs from '@/components/ui/dialog/RemoteDialogs.vue';
 import { useDisableTextSelection } from '@/composables/useDisableTextSelection';
 import { pulseKill } from '@/composables/useKillPulses';
+import { useLocalCopy } from '@/composables/useLocalCopy';
 import { useMapCopy } from '@/composables/useMapCopy';
 import { useMapBackground } from '@/composables/useMapBackground';
 import { useMapEffects } from '@/composables/useMapEffects';
@@ -245,6 +246,7 @@ watch(
 
 // 31 Dec: a copy of the map on this PC, for when the mapper is away.
 useOnClient(() => useMapCopy());
+useOnClient(() => useLocalCopy());
 
 const cameraUser = useUser();
 // Patch 62: cameras. A camera that sees a hole activate pops a purple Activation on its pipe

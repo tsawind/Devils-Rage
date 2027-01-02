@@ -60,13 +60,16 @@ final readonly class ReportAppLocationAction
         ]);
 
         try {
-            $this->recordJumpAction->handle(
-                $character->id,
-                $previous_solarsystem_id,
-                $solarsystem->id,
-                $status->ship_type_id,
-                $status->ship_name,
-            );
+            // A pilot's first place ever is no jump.
+            if ($previous_solarsystem_id !== null) {
+                $this->recordJumpAction->handle(
+                    $character->id,
+                    $previous_solarsystem_id,
+                    $solarsystem->id,
+                    $status->ship_type_id,
+                    $status->ship_name,
+                );
+            }
         } catch (Throwable $exception) {
             Log::warning(sprintf('Failed to record app-reported jump for character %d', $character->id), [
                 'exception' => $exception,

@@ -1,0 +1,155 @@
+name: Local mapper
+
+# 1 Jan 2027: the mapper as a package for a pilot's own PC (started by the desktop app, no server):
+# the app, PHP for Windows and a database with EVE's systems and ships. Built on Linux, then run for
+# real on Windows before it's kept. Run by hand on main with "publish" it becomes a release the app
+# can download (the app knows its checksum).
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Put it up as a release (main only)'
+        type: boolean
+        default: false
+  push:
+    branches: ['local-mapper*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: local-mapper-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: start
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -proot" --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      APP_ENV: production
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_DATABASE: start
+      DB_USERNAME: root
+      DB_PASSWORD: root
+      CACHE_STORE: array
+      QUEUE_CONNECTION: sync
+      BROADCAST_CONNECTION: log
+      LOG_CHANNEL: stderr
+      CONTACT_EMAIL: none@example.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bz2, curl, mbstring, pdo_mysql, pdo_sqlite, sockets, sodium, zip, pcntl
+          ini-values: memory_limit=3G
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The mapper without its development tools
+        run: composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-progress
+      - name: EVE's data
+        run: |
+          php artisan migrate --force
+          php artisan sde:download --no-interaction > /dev/null
+          php artisan db:seed --force --no-interaction > /dev/null
+          php artisan generate:static-data --no-interaction > /dev/null
+          mkdir -p out database/schema
+          php artisan local:make-template out/start.sqlite --lean --schema=database/schema/sqlite-schema.sql
+          rm -rf storage/app/sde storage/app/private/sde
+          # A link to the builder's own folder.
+          rm -f public/storage
+      - name: The pages
+        env:
+          SKIP_STATIC_DATA_GENERATION: '1'
+        run: |
+          php artisan wayfinder:generate
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: One folder
+        run: |
+          mkdir -p out/app
+          cp -r app bootstrap config database devilsrage/local/README.txt lang public resources routes vendor artisan composer.json LICENSE out/app/ 2>/dev/null || true
+          test -f out/app/artisan && test -d out/app/vendor && test -d out/app/public/build
+          mv out/app/README.txt out/README.txt
+          cp devilsrage/local/php.ini out/php.ini
+          cd out/app
+          # Only what runs: the pages are built, the older migrations are in the database already.
+          rm -rf resources/js resources/css database/factories database/seeders database/schema public/hot bootstrap/cache/config.php bootstrap/cache/routes-*.php
+          mkdir -p resources/static resources/js/data && cp ../../resources/static/*.json resources/static/ && cp ../../resources/js/data/*.json resources/js/data/ 2>/dev/null || true
+          find vendor -type d \( -name tests -o -name Tests -o -name test -o -name docs -o -name .github \) -prune -exec rm -rf {} + || true
+          cd ../.. && du -sh out out/app/vendor && (git rev-parse --short HEAD) > out/version.txt
+          tar -C out -czf package.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-linux
+          path: package.tar.gz
+          retention-days: 3
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-linux
+      - name: PHP for Windows, and everything together
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory mapper | Out-Null
+          tar -xzf package.tar.gz -C mapper
+          $releases = Invoke-RestMethod https://windows.php.net/downloads/releases/releases.json
+          $zip = $releases.'8.4'.'nts-vs17-x64'.zip
+          Write-Output "PHP $($releases.'8.4'.version): $($zip.path)"
+          Invoke-WebRequest "https://windows.php.net/downloads/releases/$($zip.path)" -OutFile php.zip
+          if ((Get-FileHash php.zip -Algorithm SHA256).Hash.ToLower() -ne $zip.sha256.ToLower()) { throw 'PHP: wrong checksum' }
+          Expand-Archive php.zip mapper/php
+          # Microsoft's runtime next to it, for PCs that don't have it.
+          foreach ($dll in 'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll') { Copy-Item "$env:WINDIR\System32\$dll" mapper/php/ }
+          Remove-Item -Recurse -Force mapper/php/dev, mapper/php/extras, mapper/php/phpdbg.exe, mapper/php/php-win.exe -ErrorAction SilentlyContinue
+          Invoke-WebRequest https://curl.se/ca/cacert.pem -OutFile mapper/php/cacert.pem
+          Move-Item mapper/php.ini mapper/php/php.ini
+      - name: It runs, on Windows, without any server
+        shell: pwsh
+        run: devilsrage/local/try.ps1 -Folder "$PWD\mapper"
+      - name: One file
+        id: zip
+        shell: pwsh
+        run: |
+          $version = (Get-Content mapper/version.txt).Trim()
+          # Trying it made a link to the try's own folder.
+          Get-ChildItem mapper/app/public -Force | Where-Object { $_.LinkType } | ForEach-Object { $_.Delete() }
+          7z a -tzip -mx=9 "devils-mapper-$version.zip" ./mapper/* | Select-Object -Last 3
+          $file = Get-Item "devils-mapper-$version.zip"
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          @{ version = $version; file = $file.Name; size = $file.Length; sha256 = $hash } | ConvertTo-Json | Tee-Object local-mapper.json
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Output "::notice::$($file.Name) $($file.Length) bytes sha256 $hash"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devils-mapper
+          path: |
+            devils-mapper-*.zip
+            local-mapper.json
+          retention-days: 7
+      - name: A release the app can download
+        if: inputs.publish && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "local-${{ steps.zip.outputs.version }}" (Get-Item devils-mapper-*.zip).FullName local-mapper.json --title "The mapper for your own PC (${{ steps.zip.outputs.version }})" --notes "Downloaded and started by the Devil's Rage app. Not an installer." --prerelease --target "${{ github.sha }}"

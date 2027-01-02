@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Features;
 
+use App\Builders\CharacterBuilder;
 use App\Http\Resources\CharacterResource;
 use App\Models\Character;
 use App\Models\Map;
 use App\Scopes\CharacterHasMapAccess;
 use App\Scopes\CharacterIsOnline;
 use App\Scopes\UserAllowedMapTracking;
+use App\Support\AppPresence;
 use Illuminate\Http\Resources\Json\ResourceCollection;
 use Inertia\ProvidesInertiaProperties;
 use Inertia\RenderContext;
@@ -32,7 +34,8 @@ final readonly class MapCharactersFeature implements ProvidesInertiaProperties
     private function getMapCharacters(): ResourceCollection
     {
         return Character::query()
-            ->hasTokenWithTrackingScopes()
+            // 1 Jan: or the desktop app sees the client open (AppPresence): no EVE login needed.
+            ->where(fn (CharacterBuilder $query): CharacterBuilder => $query->hasTokenWithTrackingScopes()->orWhereRelation('characterStatus', 'app_seen_at', '>=', now()->subMinutes(AppPresence::MINUTES)))
             ->with([
                 'characterStatus',
                 'corporation',

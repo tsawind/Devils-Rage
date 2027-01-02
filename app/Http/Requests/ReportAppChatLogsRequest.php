@@ -28,6 +28,8 @@ final class ReportAppChatLogsRequest extends FormRequest
             'characters' => ['present', 'array', 'max:50'],
             'characters.*.name' => ['required', 'string', 'max:64'],
             'characters.*.logging' => ['required', 'boolean'],
+            'closed' => ['sometimes', 'array', 'max:50'],
+            'closed.*' => ['string', 'max:64'],
         ];
     }
 
