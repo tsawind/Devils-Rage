@@ -8,6 +8,7 @@ use DevilsRage\Seat\Http\Controllers\BotApiController;
 use DevilsRage\Seat\Http\Controllers\HomeController;
 use DevilsRage\Seat\Http\Controllers\LaunchGroupsController;
 use DevilsRage\Seat\Http\Controllers\PiController;
+use DevilsRage\Seat\Http\Controllers\PiSuggestController;
 use DevilsRage\Seat\Http\Controllers\PlannerController;
 use DevilsRage\Seat\Http\Controllers\RemindersController;
 use DevilsRage\Seat\Http\Controllers\SkillPlansController;
@@ -57,6 +58,10 @@ Route::group([
     Route::post('pi/maps/{planet}/{kind}/delete', [PiController::class, 'deletePlanetMap'])->whereNumber('planet')->name('devilsrage.pi.maps.delete');
     Route::post('pi/tax', [PiController::class, 'saveTax'])->name('devilsrage.pi.tax');
     // Patch 59: PI colony templates (kept and traded on the PI screen).
+    // 1 Jan: templates drawn on the corp's scans.
+    Route::get('pi/suggest', [PiSuggestController::class, 'planets'])->name('devilsrage.pi.suggest');
+    Route::get('pi/suggest/{planet}', [PiSuggestController::class, 'options'])->whereNumber('planet')->name('devilsrage.pi.suggest.planet');
+    Route::post('pi/suggest/{planet}/{p2}', [PiSuggestController::class, 'make'])->whereNumber('planet')->whereNumber('p2')->name('devilsrage.pi.suggest.make');
     Route::post('pi/templates', [PiController::class, 'saveTemplate'])->name('devilsrage.pi.templates.store');
     Route::post('pi/templates/{template}', [PiController::class, 'updateTemplate'])->whereNumber('template')->name('devilsrage.pi.templates.update');
     Route::post('pi/templates/{template}/delete', [PiController::class, 'deleteTemplate'])->whereNumber('template')->name('devilsrage.pi.templates.delete');
