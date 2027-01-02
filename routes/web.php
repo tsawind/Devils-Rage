@@ -158,6 +158,7 @@ Route::middleware('auth')->group(function () {
         Route::post('generate-share-token', [MapSettingsController::class, 'generateShareToken'])->name('generate-share-token');
         Route::delete('revoke-share-token', [MapSettingsController::class, 'revokeShareToken'])->name('revoke-share-token');
         Route::post('home-system', [HomeSystemController::class, 'store'])->name('home-system');
+        Route::post('first-home', [HomeSystemController::class, 'settle'])->name('first-home');
         Route::post('rally-point', [RallyPointController::class, 'store'])->name('rally-point');
         Route::get('preferences', [MapPreferencesController::class, 'show'])->name('preferences.show');
 

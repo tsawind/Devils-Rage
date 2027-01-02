@@ -20,6 +20,7 @@ import { centerOnMe } from '@/composables/useCenterOnMe';
 import { useUserEvents } from '@/composables/useUserEvents';
 import { deleteSelectedMapSolarsystems } from '@/map/actions/deleteSelectedMapSolarsystems';
 import EdgeLayer from '@/map/components/edges/EdgeLayer.vue';
+import EmptyMapStart from '@/map/components/overlays/EmptyMapStart.vue';
 import LayoutDecorations from '@/map/components/LayoutDecorations.vue';
 import MapViewport from '@/map/components/MapViewport.vue';
 import MapNode from '@/map/components/nodes/MapNode.vue';
@@ -340,6 +341,7 @@ whenever(Delete, () => {
             <MapOptions popout />
         </template>
         <template v-else #overlays>
+            <EmptyMapStart v-if="systemIds.length === 0 && canWrite" />
             <MapOptions />
             <WayBackPopup />
             <RageRollOverlay />
