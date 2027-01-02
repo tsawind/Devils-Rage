@@ -131,6 +131,8 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content mapper/version.txt).Trim()
+          # Trying it made a link to the try's own folder.
+          Get-ChildItem mapper/app/public -Force | Where-Object { $_.LinkType } | ForEach-Object { $_.Delete() }
           7z a -tzip -mx=9 "devils-mapper-$version.zip" ./mapper/* | Select-Object -Last 3
           $file = Get-Item "devils-mapper-$version.zip"
           $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()

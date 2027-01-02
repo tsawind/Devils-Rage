@@ -21,21 +21,27 @@ final class AppPresence
 
     /**
      * @param  list<string>  $names  the pilots whose clients are open on this person's PC
+     * @param  list<string>|null  $closed  the ones that were and aren't any more (null: everyone else, when this is the only PC)
      */
-    public static function open(User $user, array $names): void
+    public static function open(User $user, array $names, ?array $closed = []): void
     {
         $names = array_map(mb_strtolower(...), $names);
+        $closed = $closed === null ? null : array_map(mb_strtolower(...), $closed);
         $changed = [];
         $withLogin = $user->characters()->hasTokenWithTrackingScopes()->pluck('id')->flip();
         $statuses = CharacterStatus::query()->whereIn('character_id', $user->characters()->select('id'))->with('character:id,name')->get();
         foreach ($statuses as $status) {
-            $here = in_array(mb_strtolower($status->character->name), $names, true);
+            $name = mb_strtolower($status->character->name);
+            $here = in_array($name, $names, true);
             $was = self::seen($status);
+            // Somebody with two PCs: the other one's clients are still open.
+            if (! $here && $closed !== null && ! in_array($name, $closed, true)) {
+                continue;
+            }
             if ($here) {
                 // With a login EVE itself says who's online.
                 $status->update(['app_seen_at' => now()] + ($withLogin->has($status->character_id) ? [] : ['is_online' => true, 'last_online_at' => now()]));
             } elseif ($was) {
-                // Another PC may have him open; that one says so again within two minutes.
                 $status->update(['app_seen_at' => null] + ($withLogin->has($status->character_id) ? [] : ['is_online' => false]));
             }
             if ($here !== $was) {

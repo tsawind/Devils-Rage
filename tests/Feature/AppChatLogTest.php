@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Character;
+use App\Models\CharacterStatus;
 use App\Models\User;
 
 use function Pest\Laravel\actingAs;
@@ -56,4 +57,25 @@ it('needs a login and a well-formed list', function () {
     actingAs(User::factory()->create());
     postJson(route('app.chat-logs.store'), ['characters' => [['name' => 'X']]])->assertJsonValidationErrors('characters.0.logging');
     postJson(route('app.chat-logs.store'), [])->assertJsonValidationErrors('characters');
+});
+
+it('keeps the pilots of another PC on the map until that PC says they closed', function () {
+    $user = User::factory()->create();
+    [$here, $there] = Character::factory()->count(2)->for($user)->create();
+    foreach ([$here, $there] as $pilot) {
+        CharacterStatus::query()->updateOrCreate(['character_id' => $pilot->id], ['is_online' => false]);
+    }
+    actingAs($user);
+    $report = fn (array $open, array $closed = []) => postJson(route('app.chat-logs.store'), [
+        'characters' => array_map(fn (Character $pilot): array => ['name' => $pilot->name, 'logging' => true], $open),
+        'closed' => array_map(fn (Character $pilot): string => $pilot->name, $closed),
+    ])->assertSuccessful();
+    $online = fn (): array => CharacterStatus::query()->whereIn('character_id', [$here->id, $there->id])->where('is_online', true)->orderBy('character_id')->pluck('character_id')->all();
+
+    $report([$here]);
+    $report([$there]);
+    expect($online())->toEqualCanonicalizing([$here->id, $there->id]);
+
+    $report([], [$here]);
+    expect($online())->toEqual([$there->id]);
 });

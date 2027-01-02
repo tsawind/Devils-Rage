@@ -16,7 +16,7 @@ import { computed } from 'vue';
 import { toast } from 'vue-sonner';
 
 type TAppLocation = { character_id: number; solarsystem: string };
-type TAppChatLogs = { characters: { name: string; logging: boolean }[] };
+type TAppChatLogs = { characters: { name: string; logging: boolean }[]; closed?: string[] };
 
 /**
  * Patch 46: the desktop app reads EVE's Local chat logs and tells this page the moment one of
@@ -95,6 +95,6 @@ export function useDesktopAppLocation(): void {
     useEventListener(window, 'devils-rage-app:chat-logs', (event: Event) => {
         const detail = (event as CustomEvent<TAppChatLogs>).detail;
         if (!detail || !Array.isArray(detail.characters)) return;
-        void jsonFetch(AppChatLogController.store().url, 'POST', { characters: detail.characters.slice(0, 50) });
+        void jsonFetch(AppChatLogController.store().url, 'POST', { characters: detail.characters.slice(0, 50), closed: (detail.closed ?? []).slice(0, 50) });
     });
 }

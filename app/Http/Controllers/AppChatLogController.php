@@ -27,7 +27,9 @@ final class AppChatLogController extends Controller
         $byName = collect($reported)->mapWithKeys(fn (array $row): array => [mb_strtolower($row['name']) => (bool) $row['logging']]);
 
         // 1 Jan: and so the pilots whose clients are open are on the map, with or without an EVE login.
-        AppPresence::open($user, array_column($reported, 'name'));
+        /** @var list<string> $closed */
+        $closed = $request->validated('closed') ?? [];
+        AppPresence::open($user, array_column($reported, 'name'), $closed);
 
         $updated = 0;
         Character::query()

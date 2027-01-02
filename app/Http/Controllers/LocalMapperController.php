@@ -84,7 +84,7 @@ final class LocalMapperController extends Controller
             }
         }
         if (is_array($data['open'] ?? null)) {
-            AppPresence::open($user, array_values(array_map(strval(...), $data['open'])));
+            AppPresence::open($user, array_values(array_map(strval(...), $data['open'])), null);
         }
 
         return response()->json(['moved' => $moved]);
